@@ -46,9 +46,9 @@ class Signal(C.Connector):
         if not self.me: return 'no number: put your own Signal number in ~/.config/h2/conn/signal.json as "self": "+46..."'
         if str(self.cfg["self"]) != self.me: return 'write "self" with no spaces or dashes, like "+46701234567"'
         if not (Path(self.argv()[0]).exists() or shutil.which(self.argv()[0])):
-            return "signal-cli isn't installed: run `python3 -I ~/modules/conn-signal/link.py` (it fetches it)"
+            return "signal-cli isn't installed: run `python3 -I ~/modules/reach/conn-signal/link.py` (it fetches it)"
         if not self.session.is_dir() or not any(self.session.iterdir()):
-            return f"not linked yet: run `python3 -I ~/modules/conn-signal/link.py {self.me}` and scan the code"
+            return f"not linked yet: run `python3 -I ~/modules/reach/conn-signal/link.py {self.me}` and scan the code"
         if self.session.stat().st_mode & 0o077: return f"the link session at {self.session} is readable by others: chmod 700 it"
         return ""
 

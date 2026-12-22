@@ -343,7 +343,7 @@ class Module(Base):
 
     def test_unit_is_not_a_conn_unit_and_says_nothing_of_binding(self):
         unit = (HERE / "h2-conn-webhooks.service").read_text()
-        self.assertIn("python3 -I %h/modules/conn-webhooks/webhook_receiver.py", unit); self.assertIn("MemoryMax", unit)
+        self.assertIn("python3 -I %h/modules/reach/conn-webhooks/webhook_receiver.py", unit); self.assertIn("MemoryMax", unit)
         self.assertNotIn("0.0.0.0", unit)
 
     def test_nothing_publishes(self):

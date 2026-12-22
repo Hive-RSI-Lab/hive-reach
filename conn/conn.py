@@ -93,6 +93,40 @@ def plain_out(text):
     return strip_mentions(text).strip()
 
 
+H2_STATE = HOME / ".h2"   # the dashboard's thread names: thread-meta.json (the person's own title) and renamed.jsonl (`h2 rename`)
+HEX12 = re.compile(r"[0-9a-f]{12}")
+PREVIEW_WORDS = 140
+
+
+def thread_name(thread, state=None):
+    """A conversation's name as the person reads it: their own title, else the newest rename, else the thread's own name. "" for an
+    untitled board id, which means nothing to them."""
+    thread, state = str(thread or ""), Path(state or H2_STATE)
+    try:
+        t = (json.loads((state / "thread-meta.json").read_text()).get(thread) or {}).get("title")
+        if isinstance(t, str) and t.strip(): return " ".join(t.split())[:80]
+    except (OSError, ValueError, AttributeError): pass
+    try:
+        for ln in reversed((state / "renamed.jsonl").read_text().splitlines()):
+            try: r = json.loads(ln)
+            except ValueError: continue
+            if isinstance(r, dict) and r.get("thread") == thread and str(r.get("title") or "").strip(): return " ".join(str(r["title"]).split())[:80]
+    except OSError: pass
+    return "" if HEX12.fullmatch(thread) else thread[:80]
+
+
+def first_words(text, n=PREVIEW_WORDS):
+    """The start of a reply as one plain line: no markdown marks, cut at a word with an ellipsis when it runs past n characters."""
+    t = re.sub(r"```.*?(```|$)", " ", (text or "")[:8000], flags=re.S)   # the start is all that shows, and the patterns are slow on a very long post
+    t = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", t)
+    t = re.sub(r"^\s{0,3}#{1,6}\s+(.*?)\s*$", lambda m: m[1] if re.search(r"[.!?:;]$", m[1]) else m[1] + ":", t, flags=re.M)   # a heading leads into its text
+    t = re.sub(r"^\s{0,3}([-*+]\s+|>\s?|\d+[.)]\s+)", "", t, flags=re.M)
+    t = " ".join(re.sub(r"[*`~]{1,3}|(?<!\w)_{1,3}|_{1,3}(?!\w)", "", t).split())
+    if len(t) <= n: return t
+    cut = t.rfind(" ", n // 2, n)
+    return t[:cut if cut > 0 else n].rstrip(" ,;:-") + "…"
+
+
 def chunks(text, size):
     """Split on line ends where it can, so a long answer stays readable. Never returns an empty list."""
     if not size or len(text) <= size: return [text]
@@ -244,13 +278,14 @@ class Bridge:
     """Between a connector and the board. Everything here is testable with a fake send and no network."""
 
     def __init__(self, name, send, cfg=None, board=BOARD, state=None, post=h2_post, agent_fn=run_agent, state_fn=run_state,
-                 size=0, label=None, log=print, now=time.time, audit=None, cfg_fn=None, accepted=dash_accepted):
+                 size=0, label=None, log=print, now=time.time, audit=None, cfg_fn=None, accepted=dash_accepted, notice=None, names=thread_name):
         self.name, self.send, self.cfg, self.board, self.post_fn = name, send, cfg or {}, Path(board), post
         self.agent_fn, self.state_fn, self.size, self.label, self.log, self.now = agent_fn, state_fn, size, label or name, log, now
         self.db = open_db(state or DATA / name)
         self.lock, self.rate = threading.RLock(), {}
         self.audit_fn, self.cfg_fn, self.accepted, self.checked = audit, cfg_fn or (lambda: self.cfg), accepted, float("-inf")
         self.prefix = f"conn-{name}-"
+        self.notice, self.names = notice, names   # notice(name, words, thread): how this connector packs a preview; else two plain lines
         if self.kv("offset") is None: self.kv("offset", self.board.stat().st_size if self.board.exists() else 0)  # no replay of history
 
     def kv(self, k, v=None):
@@ -473,6 +508,9 @@ class Bridge:
         home = self.home()
         if mode == "off" or not home or not addressed or who == "person" or (thread or "").startswith("conn-"): return
         if mode == "full": self.enqueue(p, home, plain_out(p.get("text")), self.safe_files(p))
+        elif mode == "preview":   # the conversation's name and the reply's first words, no files
+            name, words = self.names(thread), first_words(plain_out(p.get("text")))
+            self.enqueue(p, home, self.notice(name, words, thread) if self.notice else "\n".join(x for x in (name, words) if x) or "H2 has a message for you.")
         else: self.enqueue(p, home, self.cfg.get("short_text") or "H2 has a message for you.")
 
     def read_new(self):
@@ -610,7 +648,7 @@ def run(connector, bridge=None, stop=None, log=print):
     """The service loop: a thread pumps the board out, the main thread listens, and either comes back after a failure."""
     raw_log, secret = log, connector.secret
     log = lambda m: raw_log(str(m).replace(secret, "***") if secret else m)  # a token in a URL mustn't reach the journal
-    b = bridge or Bridge(connector.name, connector.send, connector.cfg, size=connector.size, label=connector.label, log=log, audit=audit_post, cfg_fn=lambda: load_config(connector.name))
+    b = bridge or Bridge(connector.name, connector.send, connector.cfg, size=connector.size, label=connector.label, log=log, audit=audit_post, cfg_fn=lambda: load_config(connector.name), notice=getattr(connector, "notice", None))
     stop = stop or threading.Event()
     def trusted(sender):
         with b.lock: return b.trusted(sender)

@@ -5,7 +5,7 @@ Watch RSS/Atom feeds and web pages; post what is new. Command: `watch`.
 ## Use
 `watch add URL [--every 1h] [--thread T] [--to AGENT]`, `watch list`, `watch rm ID`. `--thread` is needed unless `H2_THREAD` is set. The first look only records what is there; after that each change is a post made as `watch` (never `person`).
 
-- Feeds: new items (by guid/id/link) with title and link. Pages: the visible text lines that weren't there before (scripts and styles dropped).
+- Feeds: new items (by guid/id/link) with title and link. Pages: the visible text lines that weren't there before. Scripts, styles, `<nav>`, and the page's own header and footer are dropped; a header or footer inside an `<article>` is kept, because it holds the item's title. A line that differs from a seen one only in its numbers ("Audio (3)" after "Audio (2)") is not new, unless it has a currency sign: a new price is news. On a page that lists items in `<article>`s, anything new inside one listing (a new listing, a new price, a changed description) is posted as one line led by that listing's title and price: `Title: $20.00 - the new text`. On such a page only the text inside the `<article>`s is watched; for news that sits outside them, watch a page or feed that lists it.
 - `--to AGENT` wakes that one agent (an agent's own name, never a warden). With none, the post names nobody.
 
 ## Rules, tested

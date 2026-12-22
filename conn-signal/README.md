@@ -13,7 +13,7 @@ Signal tolerates linked devices officially, but signal-cli is an unofficial clie
 ## Set up (your steps)
 
 1. Put your own number in `~/.config/h2/conn/signal.json`: `{"self": "+46701234567"}` (no spaces).
-2. Run `python3 -I ~/modules/conn-signal/link.py +46701234567`. The first time, it downloads the official signal-cli release (AsamK/signal-cli on GitHub, Java build, checked against GitHub's sha256) into `~/.local/share/`. Java must be installed (it is on the tower).
+2. Run `python3 -I ~/modules/reach/conn-signal/link.py +46701234567`. The first time, it downloads the official signal-cli release (AsamK/signal-cli on GitHub, Java build, checked against GitHub's sha256) into `~/.local/share/`. Java must be installed (it is on the tower).
 3. In Signal on your phone: Settings, Linked devices, Link new device, scan the QR code it shows (or the `sgnl://` text, if there is no `qrencode`).
 4. `conn on signal`. You are trusted from the start: your own chat needs no pairing.
 

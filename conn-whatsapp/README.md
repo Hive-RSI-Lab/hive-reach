@@ -13,7 +13,7 @@ A linked device can see all of your chats, not just one. **Only the self-chat is
 ## Set up (your steps)
 
 1. Put your own number in `~/.config/h2/conn/whatsapp.json`: `{"self": "46701234567"}` (digits, country code, no +).
-2. Run `python3 -I ~/modules/conn-whatsapp/link.py`. It asks you to confirm the warnings, runs `npm install` for `@whiskeysockets/baileys` into this folder (`node_modules` is not committed), and shows a QR code.
+2. Run `python3 -I ~/modules/reach/conn-whatsapp/link.py`. It asks you to confirm the warnings, runs `npm install` for `@whiskeysockets/baileys` into this folder (`node_modules` is not committed), and shows a QR code.
 3. In WhatsApp: Settings, Linked devices, Link a device, scan it.
 4. `conn on whatsapp`. You are trusted from the start: your own chat needs no pairing.
 

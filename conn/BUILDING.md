@@ -2,7 +2,7 @@
 
 Read `conn.py` (the base) and `../conn-telegram/` (the reference chat connector), then `../conn-ntfy/` (one-way). The binding rules are the warden's ruling: `h2 read --id 1105012730b5`.
 
-A connector is `modules/conn-<name>/` with:
+A connector is `modules/reach/conn-<name>/` with:
 - `module.json`: `{"name": "conn-<name>", "description": "one plain sentence", "kind": "chat|push|arm|linked", "conn": true}`, plus `"python": ["pkg==x"]` only if a package is unavoidable (uv fetches it when the service starts). Prefer the standard library.
 - `connector.py`: a subclass of `conn.Connector` and `CONNECTOR = TheClass`. API base URL overridable from config, so tests hit a fake.
 - `README.md`: what it does, what the person does to set it up (one short list, signups are theirs), what it can't do.
