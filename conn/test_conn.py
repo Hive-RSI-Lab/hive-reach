@@ -1,5 +1,5 @@
 """The rules every connector shares: python3 -I test_conn.py"""
-import http.server, json, os, subprocess, sys, tempfile, threading, unittest
+import http.server, json, os, re, subprocess, sys, tempfile, threading, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import conn as C
@@ -379,6 +379,14 @@ class SelfChat(unittest.TestCase):
         for c in (L({"self": "+1"}), L({})):
             with self.assertRaises(PermissionError): c.send("+2", "x")
         self.assertEqual(L.out, ["+1"])
+
+
+class Units(unittest.TestCase):
+    def test_every_unit_runs_a_file_where_module_add_puts_it(self):
+        root = Path(__file__).resolve().parents[1]; units = sorted(root.glob("*/*.service")); self.assertTrue(units)
+        for u in units:
+            for p in re.findall(r"%h/modules/(\S+)", u.read_text()):
+                self.assertTrue(p.startswith("reach/") and (root / p.removeprefix("reach/")).is_file(), f"{u.name}: {p}")
 
 
 class RealCli(unittest.TestCase):

@@ -56,9 +56,9 @@ class WhatsApp(C.Connector):
     def ready(self):
         if not self.me: return 'no number: put your own WhatsApp number in ~/.config/h2/conn/whatsapp.json as "self": "46701234567"'
         if not self.cfg.get("cmd") and not (HERE / "node_modules/@whiskeysockets").is_dir():
-            return "the WhatsApp bridge isn't installed: run `python3 -I ~/modules/conn-whatsapp/link.py` (read the README first)"
+            return "the WhatsApp bridge isn't installed: run `python3 -I ~/modules/reach/conn-whatsapp/link.py` (read the README first)"
         if not self.session.is_dir() or not any(self.session.iterdir()):
-            return "not linked yet: run `python3 -I ~/modules/conn-whatsapp/link.py` and scan the code"
+            return "not linked yet: run `python3 -I ~/modules/reach/conn-whatsapp/link.py` and scan the code"
         if self.session.stat().st_mode & 0o077: return f"the link session at {self.session} is readable by others: chmod 700 it"
         return ""
 

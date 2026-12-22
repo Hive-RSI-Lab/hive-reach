@@ -7,7 +7,7 @@ Receives webhooks on `127.0.0.1` only and posts each one to a thread you chose, 
    `{"port": 8795, "services": {"github": {"kind": "github", "thread": "my-repo"}}}`
    Per service: `kind` is `github`, `stripe`, `generic` or `telnyx`; `thread` is required; optional `agent`, `rate_per_min` (default 30), `tolerance` (seconds, default 300). Top level: optional `body_max` (bytes, default 64 KB).
 2. With the dashboard's lock, save each service's secret as `conn-webhooks-<service>`. For `telnyx` that's the sender's base64 public key. Make a new one: never reuse `~/.config/h2/secrets/telnyx-*`.
-3. Start it yourself, it isn't enabled: `ln -s ~/modules/conn-webhooks/h2-conn-webhooks.service ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user start h2-conn-webhooks`
+3. Start it yourself, it isn't enabled: `ln -s ~/modules/reach/conn-webhooks/h2-conn-webhooks.service ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user start h2-conn-webhooks`
 
 `conn on webhooks` refuses on purpose: this is a listening port, not a connector that connects outwards.
 

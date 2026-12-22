@@ -18,7 +18,7 @@ Apple has no ban for this, but reading `chat.db` needs Full Disk Access for the 
 
 1. Put your own iMessage phone number or email in `~/.config/h2/conn/imessage.json`: `{"self": "+46701234567"}`, then `conn on imessage` once (it makes the spool folder).
 2. On the Mac, make an ssh key just for this, and on the tower add it to `~/.ssh/authorized_keys` restricted to the spool, so it can do nothing else:
-   `command="python3 -I ~/modules/connectors/conn-imessage/spool.py",restrict ssh-ed25519 AAAA... mac-imessage`
+   `command="python3 -I ~/modules/reach/conn-imessage/spool.py",restrict ssh-ed25519 AAAA... mac-imessage`
 3. Copy `mac_bridge.py` to the Mac, give the terminal Full Disk Access, and run `python3 mac_bridge.py --self +46701234567 --host USER@YOUR-HOST`. Keep it running (launchd, if you like).
 
 ## What it can't do
