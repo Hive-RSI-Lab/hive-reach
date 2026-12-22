@@ -1,8 +1,10 @@
-"""Web Push (RFC 8291 encryption, RFC 8292 VAPID) to the browsers that opted in on the dashboard. One way, and contentless: push services are third
-parties, so every browser gets one fixed line and a link, whatever the post said."""
+"""Web Push (RFC 8291 encryption, RFC 8292 VAPID) to the browsers that opted in on the dashboard. One way. With pings "preview" (the default for
+a new key) an alert names the conversation and gives the reply's first words, and a tap opens that conversation: the payload is encrypted
+to each browser, so the push service (Google, Mozilla, Apple, Microsoft) carries it without being able to read it. With pings "short" every
+browser gets one fixed line and a link, whatever the post said."""
 import base64, hashlib, hmac, json, os, struct, sys, tempfile, time, urllib.error, urllib.request
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "conn")); sys.path.insert(0, str(Path(__file__).resolve().parent))
 import conn as C
 import webpush_subs as S
@@ -114,34 +116,52 @@ class WebPush(C.Connector):
                 key = new_key()
                 write_private(path, b64(key.private_numbers().private_value.to_bytes(32, "big")))
         except ImportError: sys.exit("conn webpush: making the key needs the Python package cryptography on the system Python")
-        return {"public_key": b64(public_bytes(key)), "pings": self.cfg.get("pings", "short"), "home": "browser"}
+        return {"public_key": b64(public_bytes(key)), "pings": self.cfg.get("pings", "preview"), "home": "browser"}
 
     def click(self, sub):
         link = sub.get("link")
         return link if isinstance(link, str) and link.startswith("https://") else self.cfg.get("click") or CLICK
 
-    def deliver(self, key, sub):
+    def notice(self, name, words, thread):
+        """What the bridge queues for a post to the person in "preview" mode. Only send() below reads it back."""
+        return json.dumps({"preview": 1, "title": name, "body": words, "thread": thread})
+
+    def alert(self, text, sub):
+        """The notification one browser shows: a preview from notice(), or the fixed line for anything else (`conn send`, "short", "full")."""
+        try: m = json.loads(text)
+        except (TypeError, ValueError): m = None
+        url = self.click(sub)
+        if not (isinstance(m, dict) and m.get("preview") == 1): return {"title": "H2", "body": LINE, "url": url}
+        title, body, thread = (str(m.get(k) or "").strip() for k in ("title", "body", "thread"))
+        out = {"title": title[:80] or "H2", "body": body[:200] or LINE, "url": url.split("#")[0] + "#comms/" + quote(thread, safe="") if thread else url}
+        if thread: out["thread"] = thread[:80]
+        return out
+
+    def deliver(self, key, sub, text=""):
         """"ok", "gone" (the browser has left: forget it) or "failed" (worth trying again)."""
         endpoint = sub.get("endpoint")
         if not S.endpoint_ok(endpoint, tuple(self.cfg.get("allow_origins") or ())): return "gone"
-        plain = json.dumps({"title": "H2", "body": LINE, "url": self.click(sub)}).encode()
+        alert = self.alert(text, sub)
+        plain = json.dumps(alert).encode()
         try: body = encrypt(plain, S.unb64(sub.get("p256dh")), S.unb64(sub.get("auth")))
         except (ValueError, TypeError): return "gone"  # keys no one could encrypt to
         contact = self.cfg.get("contact") or self.cfg.get("click") or CLICK
-        headers = {"Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", "TTL": str(TTL), "Urgency": "high", "Topic": "h2-waiting",
+        headers = {"Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", "TTL": str(TTL), "Urgency": "high",
                    "Authorization": f"vapid t={vapid_token(key, endpoint, contact)}, k={self.cfg['public_key']}"}
+        if "thread" not in alert: headers["Topic"] = "h2-waiting"   # the fixed line replaces an undelivered one; previews from different chats all arrive
         try: status = post(endpoint, body, headers)
         except OSError: return "failed"
         return "gone" if status in (404, 410) else "ok" if 200 <= status < 300 else "failed"
 
     def send(self, chat, text, files=()):
-        """`text` is ignored on purpose. Raises only if nobody got it, so one dead phone can't repeat the line on every other device."""
+        """`text` shows only when it is a preview from notice(); anything else sends the fixed line. Raises only if nobody got it, so one dead
+        phone can't repeat the alert on every other device."""
         store = self.store(); subs = store.load()
         if not subs: return
         key = key_from_scalar(S.unb64(self.secret))
         got = failed = 0
         for sub in subs:
-            outcome = self.deliver(key, sub)
+            outcome = self.deliver(key, sub, text)
             if outcome == "gone": store.remove(sub.get("endpoint"))
             got += outcome == "ok"; failed += outcome == "failed"
         if failed and not got: raise RuntimeError(f"no push service took the message ({failed} tried)")

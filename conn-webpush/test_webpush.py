@@ -116,7 +116,8 @@ print('cryptography' in sys.modules)"""], capture_output=True, text=True, check=
     def test_one_way_and_the_config_needed_to_be_routed(self):
         ch = N.WebPush({}, "").setup()
         self.assertFalse(N.WebPush.can_receive)
-        self.assertEqual((ch["pings"], ch["home"]), ("short", "browser"))
+        self.assertEqual((ch["pings"], ch["home"]), ("preview", "browser"))
+        self.assertEqual(N.WebPush({"pings": "short"}, "").setup()["pings"], "short")   # a key set up before previews keeps its fixed line
 
 
 class Send(Base):
@@ -246,13 +247,52 @@ class Addresses(unittest.TestCase):
 
 
 class ThroughTheBridge(Base):
-    def test_a_post_for_the_person_becomes_one_push(self):
+    REPLY = "@person ## Booked\nThe **secret** train to [Lyon](https://x.example/) leaves Friday at 9. " + "Then more about seats and bags. " * 10
+
+    def pump(self, c, thread="trip-1122", text=REPLY, state=None):
         board = self.home / "board.jsonl"; board.write_text("")
-        self.sub(); c = self.conn()
-        b = C.Bridge("webpush", c.send, cfg=c.cfg, board=board, state=self.home / "state.db", log=lambda s: None)
-        with board.open("a") as f: f.write(json.dumps({"id": "1", "from": "a1b2c", "to": ["@person"], "thread": "job", "text": "the secret plan"}) + "\n")
+        b = C.Bridge("webpush", c.send, cfg=c.cfg, board=board, state=self.home / "state.db", log=lambda s: None, notice=c.notice,
+                     names=lambda t: C.thread_name(t, state or self.home / "h2"))
+        with board.open("a") as f: f.write(json.dumps({"id": "1", "from": "a1b2c", "to": ["@person"], "thread": thread, "text": text}) + "\n")
         b.pump()
-        self.assertEqual(len(Fake.got), 1); self.assertNotIn(b"secret", Fake.got[0][1])
+
+    def test_a_reply_becomes_an_alert_that_names_the_chat(self):
+        """Built from a sample reply on the board, encrypted to the browser, and it decrypts to the chat's name and the reply's start."""
+        (self.home / "h2").mkdir(); (self.home / "h2/thread-meta.json").write_text(json.dumps({"trip-1122": {"title": "Trip to Lyon"}}))
+        key, auth = self.sub(link="https://h2.example/")
+        self.pump(self.conn())
+        self.assertEqual(len(Fake.got), 1)
+        path, body, hd = Fake.got[0]
+        for word in (b"secret", b"Lyon", b"train"): self.assertNotIn(word, body); self.assertNotIn(word.decode(), json.dumps(hd))
+        rs, plain = open_body(body, key, auth)
+        got = json.loads(plain[:-1])
+        self.assertEqual(got["title"], "Trip to Lyon")
+        self.assertTrue(got["body"].startswith("Booked: The secret train to Lyon leaves Friday at 9. Then more"), got["body"])
+        self.assertTrue(got["body"].endswith("…") and len(got["body"]) <= C.PREVIEW_WORDS + 1)
+        self.assertEqual(got["url"], "https://h2.example/#comms/trip-1122")
+        self.assertEqual(got["thread"], "trip-1122")
+        self.assertNotIn("topic", {k.lower() for k in hd})   # alerts from two chats must not replace each other at the push service
+
+    def test_an_untitled_board_id_is_called_h2(self):
+        key, auth = self.sub(link="https://h2.example/")
+        self.pump(self.conn(), thread="0123456789ab", text="@person all set")
+        got = json.loads(open_body(Fake.got[0][1], key, auth)[1][:-1])
+        self.assertEqual((got["title"], got["body"], got["url"]), ("H2", "all set", "https://h2.example/#comms/0123456789ab"))
+
+    def test_short_keeps_the_fixed_line(self):
+        key, auth = self.sub(link="https://h2.example/")
+        self.pump(self.conn(pings="short"))
+        hd = {k.lower(): v for k, v in Fake.got[0][2].items()}
+        self.assertEqual(json.loads(open_body(Fake.got[0][1], key, auth)[1][:-1]), {"title": "H2", "body": N.LINE, "url": "https://h2.example/"})
+        self.assertEqual(hd["topic"], "h2-waiting")
+
+    def test_only_a_preview_is_shown(self):
+        """`conn send webpush` text, or a lookalike without the marker, still sends the fixed line."""
+        c = self.conn(); sub = {"link": "https://h2.example/"}
+        for text in ("the secret plan", json.dumps({"title": "x", "body": "secret"}), json.dumps([1]), "", None):
+            self.assertEqual(c.alert(text, sub), {"title": "H2", "body": N.LINE, "url": "https://h2.example/"}, text)
+        a = c.alert(c.notice("T" * 200, "w" * 500, "a b/c"), sub)
+        self.assertEqual((len(a["title"]), len(a["body"]), a["url"]), (80, 200, "https://h2.example/#comms/a%20b%2Fc"))
 
 
 if __name__ == "__main__": unittest.main()

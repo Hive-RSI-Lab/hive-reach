@@ -1,6 +1,8 @@
 # conn-webpush
 
-Sends a real Web Push to the browsers and phones that opted in on the dashboard, so it works with the page closed. A post addressed to the person sends each of them one fixed line, "H2 has a message for you", and a link back to the dashboard. The line never changes, whatever the post said, because push services (Google, Mozilla, Apple, Microsoft) are third parties. The payload is also encrypted to the browser (RFC 8291), and signed with this machine's VAPID key (RFC 8292).
+Sends a real Web Push to the browsers and phones that opted in on the dashboard, so it works with the page closed. A post addressed to the person sends each of them an alert that names the conversation and gives the first 140 or so characters of the reply, and a tap opens that conversation. Push services (Google, Mozilla, Apple, Microsoft) are third parties, so the payload is encrypted end to end to each browser (RFC 8291): the push service carries it without being able to read it. It is also signed with this machine's VAPID key (RFC 8292). Each conversation keeps its own alert on the phone, so a second reply from another chat doesn't hide the first.
+
+To send the old fixed line instead ("H2 has a message for you" and a link, whatever the post said), set `"pings": "short"` in `~/.config/h2/conn/webpush.json` and restart the service. A key made before previews existed is still on `short` and keeps the fixed line until you change it. `conn send webpush` always sends the fixed line. The phone alert through ntfy (dash `phone.py`) stays one fixed line: anyone who knows the topic can read ntfy.
 
 ## Setup
 
@@ -18,7 +20,7 @@ Running `conn on webpush` again keeps the existing key. If you delete the key, e
 
 ## What it can't do
 
-- It can't carry the message, or anything the person types back. `can_receive` is False. They open the dashboard to read and answer.
+- It carries only the start of a reply, never files or the whole message, and nothing the person types back. `can_receive` is False. They open the dashboard to read and answer.
 - It can't reach a browser whose push service isn't on the list in `webpush_subs.py`: Chrome and Edge through Google or Microsoft, Firefox through Mozilla, Safari through Apple. Another browser is told so when it tries. The server posts to the address a browser gives it, so that list is what stops the address pointing anywhere else; redirects aren't followed either.
 - It needs https or localhost: browsers refuse push on anything else.
 - It doesn't notice a browser leaving until the push service answers 404 or 410, which then removes that subscription.

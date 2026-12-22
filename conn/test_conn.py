@@ -332,6 +332,35 @@ class Pings(Base):
             self.b.pump()
             self.assertEqual(self.sent[-1][1], want)
 
+    def test_preview_names_the_chat_and_gives_the_first_words(self):
+        self.b = self.bridge(pings="preview", home="h"); self.b.size = 0; self.b.names = lambda t: {"work": "Trip to Lyon"}.get(t, "")
+        self.add(id="pv1", thread="work", text="@person ## Done\nThe **train** is booked for [Friday](https://x.example/), seat 42. " + "more words " * 30, to=["@person"], **{"from": "a7"})
+        self.add(id="pv2", thread="0123456789ab", text="@person short one", to=["@person"], **{"from": "a7"})
+        self.b.pump()
+        one, two = self.sent[-2][1], self.sent[-1][1]
+        self.assertTrue(one.startswith("Trip to Lyon\nDone: The train is booked for Friday, seat 42. more words"), one)
+        self.assertTrue(one.endswith("…") and len(one.split("\n")[1]) <= C.PREVIEW_WORDS + 1, one)
+        self.assertEqual(two, "short one")
+        self.assertEqual(self.sent[-1][2], [])
+        self.b.notice = lambda name, words, thread: f"{name}|{words}|{thread}"
+        self.add(id="pv3", thread="work", text="@person hi", to=["@person"], **{"from": "a7"}); self.b.pump()
+        self.assertEqual(self.sent[-1][1], "Trip to Lyon|hi|work")
+
+    def test_thread_name_prefers_the_persons_title(self):
+        s = self.d / "h2"; s.mkdir()
+        self.assertEqual(C.thread_name("job", s), "job"); self.assertEqual(C.thread_name("0123456789ab", s), "")
+        (s / "renamed.jsonl").write_text(json.dumps({"thread": "job", "title": "Old"}) + "\n" + json.dumps({"thread": "job", "title": "Newer  name"}) + "\nnot json\n")
+        self.assertEqual(C.thread_name("job", s), "Newer name")
+        (s / "thread-meta.json").write_text(json.dumps({"job": {"title": "Mine"}, "x": "bad"}))
+        self.assertEqual(C.thread_name("job", s), "Mine"); self.assertEqual(C.thread_name("x", s), "x")
+        (s / "thread-meta.json").write_text("{broken")
+        self.assertEqual(C.thread_name("job", s), "Newer name")
+
+    def test_first_words_reads_as_a_line(self):
+        self.assertEqual(C.first_words("- one\n- two\n```\ncode\n```\n> said a_b"), "one two said a_b")
+        self.assertEqual(C.first_words(""), "")
+        self.assertEqual(C.first_words("x" * 300), "x" * C.PREVIEW_WORDS + "…")
+
     def test_off_by_default_and_no_echo_of_conn_threads(self):
         self.add(id="a", thread="work", text="@person x", to=["@person"], **{"from": "a7"})
         self.b.pump(); self.assertEqual(self.sent, [])

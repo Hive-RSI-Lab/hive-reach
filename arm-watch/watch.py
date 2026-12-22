@@ -106,16 +106,57 @@ def parse_feed(body):
     return out
 
 
+# script and style are code; nav is the site's menus. A page's own header and footer are menus too, but inside an
+# <article> they are the item's (classifieds sites put each listing's title in <article><header>), so those are kept
+SKIP_TAGS = ("script", "style", "noscript", "template", "nav")
+PAGE_CHROME = ("header", "footer")
+MONEY = re.compile(r"[$€£¥]")
+
+
+def shape(line):
+    """A line with its numbers blanked: "Audio (3)" and "Audio (2)" have one shape. A price keeps its numbers, since a new price is news."""
+    return line if MONEY.search(line) else re.sub(r"\d+", "#", line)
+
+
 class Text(html.parser.HTMLParser):
-    def __init__(self): super().__init__(); self.out, self.skip = [], 0
-    def handle_starttag(self, t, a): self.skip += t in ("script", "style", "noscript", "template"); self.out.append("\n" if t in ("p", "br", "div", "li", "tr", "h1", "h2", "h3", "h4") else "")
-    def handle_endtag(self, t): self.skip -= t in ("script", "style", "noscript", "template") and self.skip > 0
-    def handle_data(self, d): self.skip or self.out.append(d)
+    def __init__(self): super().__init__(); self.out, self.aout, self.skip, self.art, self.chrome = [], [], 0, 0, []
+    def handle_starttag(self, t, a):
+        if t == "article": self.art += 1
+        if t in PAGE_CHROME: self.chrome.append(self.art == 0); self.skip += self.chrome[-1]
+        self.skip += t in SKIP_TAGS; br = "\n" if t in ("p", "br", "div", "li", "tr", "h1", "h2", "h3", "h4") else ""
+        self.out.append(br); self.art and self.aout.append("\n\x1e\n" if t == "article" and self.art == 1 else br)
+    def handle_endtag(self, t):
+        if t == "article" and self.art: self.art -= 1
+        if t in PAGE_CHROME and self.chrome: self.skip -= self.chrome.pop() and self.skip > 0
+        self.skip -= t in SKIP_TAGS and self.skip > 0
+    def handle_data(self, d):
+        if self.skip: return
+        self.out.append(d); self.art and self.aout.append(d)
 
 
 def page_lines(body):
+    """The page's text lines. A page that lists its items in <article>s gives only those: the side menus with
+    counts ("Stereo Systems & Home Theatre (1)", "... View more") came and went and hid the listing."""
+    return [l for g in page_groups(body) for l in g]
+
+
+def page_groups(body, tell=False):
+    """page_lines cut into one list per outer <article> (a listing), or one list for a page without them.
+    With tell, also says whether the groups are articles."""
     p = Text(); p.feed(body.decode("utf-8", "replace"))
-    return [l for l in (re.sub(r"\s+", " ", x).strip() for x in "".join(p.out).split("\n")) if l]
+    split = lambda t: [l for l in (re.sub(r"\s+", " ", x).strip() for x in t.split("\n")) if l]
+    groups = [g for g in (split(t) for t in "".join(p.aout).split("\x1e")) if g]
+    out = groups or [split("".join(p.out))]
+    return (out, bool(groups)) if tell else out
+
+
+def name_item(group, new):
+    """One line for a listing with something new in it, led by its title and price: when only the
+    description changed, title and price were seen before, so the post showed neither."""
+    title, price = group[0], next((l for l in group[1:] if MONEY.search(l)), "")
+    head = f"{title}: {price}" if price else title
+    rest = [l for l in new if l not in (title, price) and len(l) >= 20]  # place, rating and "1 / 3" are too short to say anything
+    return head + (f" - {rest[0]}" if rest else "")
 
 
 def digest(s): return hashlib.sha256(s.encode()).hexdigest()[:12]
@@ -130,10 +171,24 @@ def check(w, body):
         new = [i for i in items if i["key"] and digest(i["key"]) not in old]
         lines = [f"{clean(i['title'], 200) or '(no title)'} - {clean(i['link'], 200)}" for i in new[:MAX_ITEMS]]
         return (lines if w.get("seen") is not None else []), {"seen": (keys + (w.get("seen") or []))[:500], "kind": "feed"}
-    lines = page_lines(body); hs = [digest(l) for l in lines]
-    old = set(w.get("seen") or [])
-    added = [clean(l) for l, h in zip(lines, hs) if h not in old]
-    return (added[:MAX_ITEMS * 3] if w.get("seen") is not None else []), {"seen": hs[:3000], "kind": "page"}
+    groups, listed = page_groups(body, True); lines = [l for g in groups for l in g]
+    hs = [digest(l) for l in lines]; ss = [digest(shape(l)) for l in lines]
+    old = set(w.get("seen") or []); old_shapes = set(w.get("shapes") or [])
+    # a line counts as new only if its shape is new too: a count that went from 3 to 2 is not a new listing
+    # (memory from before shapes were kept has none, so that one look falls back to the line alone)
+    is_new = [not (h in old or (old_shapes and sh in old_shapes)) for h, sh in zip(hs, ss)]
+    added, i = [], 0
+    for g in groups:
+        flags = is_new[i:i + len(g)]; base = i; i += len(g)
+        if listed and len(g) > 1 and not MONEY.search(g[0]):  # a listing: one line if anything in it is new, led by its title and price
+            if any(flags): added.append(clean(name_item(g, [l for l, f in zip(g, flags) if f])))
+            continue
+        for j, (l, f) in enumerate(zip(g, flags), base):
+            if not f: continue
+            # a new price under a title seen before is a price change: name the item, or "$175.00" alone says nothing
+            if MONEY.search(l) and j and hs[j - 1] in old: l = f"{lines[j - 1]}: {l}"
+            added.append(clean(l))
+    return (added[:MAX_ITEMS * 3] if w.get("seen") is not None else []), {"seen": hs[:3000], "shapes": ss[:3000], "kind": "page"}
 
 
 def compose(w, lines):
