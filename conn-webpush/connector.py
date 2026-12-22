@@ -112,11 +112,12 @@ class WebPush(C.Connector):
         try:
             try: key = key_from_scalar(S.unb64(secret)) if S.key_ok(secret, 32) else None
             except ValueError: key = None  # not a point on the curve: nothing could have used it
-            if key is None:
+            made = key is None
+            if made:
                 key = new_key()
                 write_private(path, b64(key.private_numbers().private_value.to_bytes(32, "big")))
         except ImportError: sys.exit("conn webpush: making the key needs the Python package cryptography on the system Python")
-        return {"public_key": b64(public_bytes(key)), "pings": self.cfg.get("pings", "preview"), "home": "browser"}
+        return {"public_key": b64(public_bytes(key)), "pings": self.cfg.get("pings", "preview" if made else "short"), "home": "browser"}
 
     def click(self, sub):
         link = sub.get("link")
@@ -133,7 +134,7 @@ class WebPush(C.Connector):
         url = self.click(sub)
         if not (isinstance(m, dict) and m.get("preview") == 1): return {"title": "H2", "body": LINE, "url": url}
         title, body, thread = (str(m.get(k) or "").strip() for k in ("title", "body", "thread"))
-        out = {"title": title[:80] or "H2", "body": body[:200] or LINE, "url": url.split("#")[0] + "#comms/" + quote(thread, safe="") if thread else url}
+        out = {"title": title[:80] or "H2", "body": body[:200] or LINE, "url": url.split("#")[0] + "#comms/" + quote(thread, safe="") if 0 < len(thread) <= 200 else url}
         if thread: out["thread"] = thread[:80]
         return out
 

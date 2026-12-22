@@ -118,6 +118,11 @@ print('cryptography' in sys.modules)"""], capture_output=True, text=True, check=
         self.assertFalse(N.WebPush.can_receive)
         self.assertEqual((ch["pings"], ch["home"]), ("preview", "browser"))
         self.assertEqual(N.WebPush({"pings": "short"}, "").setup()["pings"], "short")   # a key set up before previews keeps its fixed line
+        self.assertEqual(N.WebPush({}, "").setup()["pings"], "short")   # the key is there and its config lost the line: still not a new key
+
+    def test_a_thread_name_too_long_for_a_push_gets_the_plain_link(self):
+        c = N.WebPush({}, ""); url = lambda t: c.alert(c.notice("a", "b", t), {})["url"]
+        self.assertTrue(url("trip").endswith("#comms/trip")); self.assertNotIn("#", url("x" * 3000))
 
 
 class Send(Base):

@@ -119,15 +119,15 @@ def shape(line):
 
 
 class Text(html.parser.HTMLParser):
-    def __init__(self): super().__init__(); self.out, self.aout, self.skip, self.art, self.chrome = [], [], 0, 0, []
+    def __init__(self, chrome=PAGE_CHROME): super().__init__(); self.tags = chrome; self.out, self.aout, self.skip, self.art, self.chrome = [], [], 0, 0, []
     def handle_starttag(self, t, a):
         if t == "article": self.art += 1
-        if t in PAGE_CHROME: self.chrome.append(self.art == 0); self.skip += self.chrome[-1]
+        if t in self.tags: self.chrome.append(self.art == 0); self.skip += self.chrome[-1]
         self.skip += t in SKIP_TAGS; br = "\n" if t in ("p", "br", "div", "li", "tr", "h1", "h2", "h3", "h4") else ""
         self.out.append(br); self.art and self.aout.append("\n\x1e\n" if t == "article" and self.art == 1 else br)
     def handle_endtag(self, t):
         if t == "article" and self.art: self.art -= 1
-        if t in PAGE_CHROME and self.chrome: self.skip -= self.chrome.pop() and self.skip > 0
+        if t in self.tags and self.chrome: self.skip -= self.chrome.pop() and self.skip > 0
         self.skip -= t in SKIP_TAGS and self.skip > 0
     def handle_data(self, d):
         if self.skip: return
@@ -143,7 +143,8 @@ def page_lines(body):
 def page_groups(body, tell=False):
     """page_lines cut into one list per outer <article> (a listing), or one list for a page without them.
     With tell, also says whether the groups are articles."""
-    p = Text(); p.feed(body.decode("utf-8", "replace"))
+    t = body.decode("utf-8", "replace"); p = Text(); p.feed(t)
+    if any(p.chrome): p = Text(()); p.feed(t)   # a header never closed would hide the rest of the page, so keep the headers instead
     split = lambda t: [l for l in (re.sub(r"\s+", " ", x).strip() for x in t.split("\n")) if l]
     groups = [g for g in (split(t) for t in "".join(p.aout).split("\x1e")) if g]
     out = groups or [split("".join(p.out))]
@@ -155,7 +156,8 @@ def name_item(group, new):
     description changed, title and price were seen before, so the post showed neither."""
     title, price = group[0], next((l for l in group[1:] if MONEY.search(l)), "")
     head = f"{title}: {price}" if price else title
-    rest = [l for l in new if l not in (title, price) and len(l) >= 20]  # place, rating and "1 / 3" are too short to say anything
+    rest = [l for l in new if l not in (title, price)]
+    if title in new or price in new: rest = [l for l in rest if len(l) >= 20]  # beside a new title or price, a place or "1 / 3" says nothing; alone it is the news
     return head + (f" - {rest[0]}" if rest else "")
 
 

@@ -118,6 +118,14 @@ class T(unittest.TestCase):
         lines, _ = W.check(w, b"<html><article><h3>Old</h3><p>$5.00</p></article><article><h3>Acme 8000 pair</h3><p>$900.00</p><p>Northtown</p><p>Great towers, barely used, smoke-free home</p></article></html>")
         self.assertEqual(lines, ["Acme 8000 pair: $900.00 - Great towers, barely used, smoke-free home"])
 
+    def test_a_short_change_in_an_article_is_said(self):
+        w = {}; _, mem = W.check(w, b"<html><article><h1>Status</h1><p>Up</p></article></html>"); w.update(mem)
+        self.assertEqual(W.check(w, b"<html><article><h1>Status</h1><p>Down</p></article></html>")[0], ["Status - Down"])
+
+    def test_an_unclosed_header_does_not_hide_the_page(self):
+        w = {}; _, mem = W.check(w, b"<html><header><p>Menu</p><p>old line</p></html>"); w.update(mem)
+        self.assertEqual(W.check(w, b"<html><header><p>Menu</p><p>old line</p><p>We are hiring</p></html>")[0], ["We are hiring"])
+
     def test_page_without_articles_keeps_all_text(self):
         w = {}; _, mem = W.check(w, b"<html><p>Status: ok</p></html>"); w.update(mem)
         self.assertEqual(W.check(w, b"<html><p>Status: down</p></html>")[0], ["Status: down"])

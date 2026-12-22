@@ -117,7 +117,7 @@ def thread_name(thread, state=None):
 
 def first_words(text, n=PREVIEW_WORDS):
     """The start of a reply as one plain line: no markdown marks, cut at a word with an ellipsis when it runs past n characters."""
-    t = re.sub(r"```.*?(```|$)", " ", text or "", flags=re.S)
+    t = re.sub(r"```.*?(```|$)", " ", (text or "")[:8000], flags=re.S)   # the start is all that shows, and the patterns are slow on a very long post
     t = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", t)
     t = re.sub(r"^\s{0,3}#{1,6}\s+(.*?)\s*$", lambda m: m[1] if re.search(r"[.!?:;]$", m[1]) else m[1] + ":", t, flags=re.M)   # a heading leads into its text
     t = re.sub(r"^\s{0,3}([-*+]\s+|>\s?|\d+[.)]\s+)", "", t, flags=re.M)

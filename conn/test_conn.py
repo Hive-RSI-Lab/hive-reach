@@ -1,5 +1,5 @@
 """The rules every connector shares: python3 -I test_conn.py"""
-import http.server, json, os, re, subprocess, sys, tempfile, threading, unittest
+import http.server, json, os, re, subprocess, sys, tempfile, threading, time, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import conn as C
@@ -359,6 +359,7 @@ class Pings(Base):
     def test_first_words_reads_as_a_line(self):
         self.assertEqual(C.first_words("- one\n- two\n```\ncode\n```\n> said a_b"), "one two said a_b")
         self.assertEqual(C.first_words(""), "")
+        t = time.time(); C.first_words("[" * 40000); self.assertLess(time.time() - t, 1.5)
         self.assertEqual(C.first_words("x" * 300), "x" * C.PREVIEW_WORDS + "…")
 
     def test_off_by_default_and_no_echo_of_conn_threads(self):
