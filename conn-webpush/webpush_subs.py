@@ -88,21 +88,22 @@ def view(home):
     return {"available": bool(k), "public_key": k, "count": len(Store(state_dir(home)).load())}
 
 
-def clean(sub, link="", allow=()):
-    """The one shape we keep, from what a browser sent, or ValueError."""
+def clean(sub, link="", allow=(), node=""):
+    """The one shape we keep, from what a browser sent, or ValueError. `node` is the Tailscale device it came from, when it came that way."""
     if not isinstance(sub, dict) or not isinstance(sub.get("keys"), dict): raise ValueError("that isn't a push subscription")
     keys = sub["keys"]
     if not endpoint_ok(sub.get("endpoint"), allow): raise ValueError("this browser's push service isn't one this app knows")
     if not key_ok(keys.get("p256dh"), 65, 4) or not key_ok(keys.get("auth"), 16): raise ValueError("that isn't a push subscription")
-    return {"endpoint": sub["endpoint"], "p256dh": keys["p256dh"], "auth": keys["auth"], "link": link, "at": int(time.time())}
+    return {"endpoint": sub["endpoint"], "p256dh": keys["p256dh"], "auth": keys["auth"], "link": link, "at": int(time.time()), **({"node": node} if node else {})}
 
 
-def act(home, d, link=""):
-    """What POST /api/webpush does. `link` is the address the person is using, so a click comes back to the same place."""
+def act(home, d, link="", node=""):
+    """What POST /api/webpush does. `link` is the address the person is using, so a click comes back to the same place. `node` is the
+    Tailscale device asking, if it is one: the dashboard forgets its browsers when that device is turned off."""
     store = Store(state_dir(home)); what = d.get("do")
     if what == "subscribe":
         if not public_key(home): raise ValueError("push isn't set up here yet")
-        store.add(clean(d.get("subscription"), link))
+        store.add(clean(d.get("subscription"), link, node=node))
     elif what == "unsubscribe":
         if not isinstance(d.get("endpoint"), str): raise ValueError("which browser?")
         store.remove(d["endpoint"])
