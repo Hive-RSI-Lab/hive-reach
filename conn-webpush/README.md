@@ -14,7 +14,7 @@ To send the old fixed line instead ("H2 has a message for you" and a link, whate
 ## What it keeps
 
 - The private key: only in the secrets file, mode 600. The dashboard reads only the public key, from `~/.config/h2/conn/webpush.json`.
-- Subscriptions: `~/.local/state/conn/webpush/subscriptions.json`, mode 600. At most 20, oldest dropped. Only a full sign-in can read the count, add one or remove one.
+- Subscriptions: `~/.local/state/conn/webpush/subscriptions.json`, mode 600. At most 20, oldest dropped. Only a full sign-in can read the count, add one or remove one. One made over Tailscale is kept with that device's id, and turning the device off in Settings, under Open on your phone, removes it.
 
 Running `conn on webpush` again keeps the existing key. If you delete the key, every browser has to turn push off and on again.
 

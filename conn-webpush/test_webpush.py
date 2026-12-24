@@ -246,6 +246,9 @@ class Addresses(unittest.TestCase):
             S.config_file(t).write_text(json.dumps({"public_key": sub["keys"]["p256dh"]}))
             self.assertEqual(S.act(t, {"do": "subscribe", "subscription": sub}, "https://a.example/")["count"], 1)
             self.assertEqual(S.Store(S.state_dir(t)).load()[0]["link"], "https://a.example/")
+            self.assertNotIn("node", S.Store(S.state_dir(t)).load()[0])
+            S.act(t, {"do": "subscribe", "subscription": {**sub, "node": "nFAKE"}}, "https://a.example/", node="nPHONE")   # the device is the server's word, never the browser's
+            self.assertEqual([s["node"] for s in S.Store(S.state_dir(t)).load()], ["nPHONE"])
             self.assertEqual(S.act(t, {"do": "unsubscribe", "endpoint": sub["endpoint"]})["count"], 0)
             for d in ({"do": "x"}, {"do": "unsubscribe"}):
                 with self.assertRaises(ValueError): S.act(t, d)
