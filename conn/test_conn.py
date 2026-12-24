@@ -437,7 +437,7 @@ class Outbound(Base):
 
 class Pings(Base):
     def test_short_says_nothing_of_the_post_and_full_does(self):
-        for mode, want in (("short", "H2 has a message for you."), ("full", "secret plan")):
+        for mode, want in (("short", C.MESSAGE), ("full", "secret plan")):
             self.b = self.bridge(pings=mode, home="h"); self.b.db.execute("delete from sent"); self.sent.clear(); self.b.pump()
             pid = "pp" + mode
             self.add(id=pid, thread="work", text="@person secret plan", to=["@person"], **{"from": "a7"})
