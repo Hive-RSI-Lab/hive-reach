@@ -2,18 +2,48 @@
 who may talk (the platform's fixed user id, private chats only, pairing with a code the person approves on the dashboard), one chat = one
 board thread, every inbound post tagged with its channel, a rate cap, no outside text can mention an agent, only posts addressed to the
 person go out, and only files under ~/files. Warden's ruling: post 1105012730b5. Standard library only; connectors that need a package name it in module.json."""
-import datetime as dt, ipaddress, json, os, re, secrets as pysecrets, sqlite3, subprocess, tempfile, threading, time, urllib.error, urllib.parse, urllib.request, uuid
+import datetime as dt, ipaddress, json, os, re, secrets as pysecrets, shutil, sqlite3, subprocess, tempfile, threading, time, urllib.error, urllib.parse, urllib.request, uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
 HOME = Path.home()
 BOARD = HOME / "board.jsonl"
 FILES = HOME / "files"
-RUN = HOME / "state/run"
-STATE_DIR = HOME / "state"
-H2_BIN = str(HOME / ".local/bin/h2")
-SECRETS = HOME / ".config/h2/secrets"
-CONFIG = HOME / ".config/h2/conn"
+
+
+def hive_word(home=HOME):
+    """What this Hive calls itself: a public one is `hive` in its command, folders and environment, the workshop it comes from `h2`."""
+    return "h2" if (Path(home) / ".h2").exists() and not (Path(home) / ".hive").exists() else "hive"
+
+
+def hive_bin(home=HOME):
+    w = hive_word(home); places = [Path(home) / ".local/bin" / w, Path(home) / "core" / w]
+    return next((str(p) for p in places if p.exists()), None) or shutil.which(w) or str(places[0])
+
+
+def env(name):
+    """HIVE_NAME or H2_NAME: every agent run has one, and it's what tells an agent from the person's own shell."""
+    return os.environ.get("HIVE_" + name) or os.environ.get("H2_" + name)
+
+
+def env_without(*names):
+    gone = {p + n for n in names for p in ("HIVE_", "H2_")}
+    return {k: v for k, v in os.environ.items() if k not in gone}
+
+
+def tilde(p):
+    """A path as the person types it."""
+    p = Path(p)
+    return "~/" + str(p.relative_to(HOME)) if p.is_relative_to(HOME) else str(p)
+
+
+WORD = hive_word()
+SETTINGS = HOME / ".config" / WORD
+RUN = HOME / "run"             # what the starter writes: one file for each running agent
+STATE_DIR = HOME / f".{WORD}"  # and starter.json
+H2_BIN = hive_bin()
+SECRETS = SETTINGS / "secrets"
+CONFIG = SETTINGS / "conn"
 DATA = HOME / ".local/state/conn"
 
 MENTION = re.compile(r"(?<![\w.])@([a-z0-9][a-z0-9_-]*)", re.I)  # as in the core
@@ -25,12 +55,17 @@ PAIR_MAX = 3            # waiting codes per connector; past this, strangers get 
 START_GRACE = 90        # a post can take this long to show as a run
 RATE_CAP = 60           # messages an hour from one chat; past this they're dropped and the chat is told once
 RETRY_MIN, RETRY_MAX = 5, 300
-GIVE_UP = 86400         # an undeliverable message is dropped after this, and the thread is told
+GIVE_UP = 86400         # an undeliverable message is dropped after this, and the board is told
+REFUSED = re.compile(r"HTTP (400|403|410|413)\b")  # the other side read it and said no (blocked, too big): asking all day won't change that
+REFUSED_TRIES = 3
+FAILS_A_ROUND = 3       # so many chats failing in one round is the service being down, not the chats
+TELL_AFTER = 3          # a message the board won't take is mentioned to its sender after so many tries
 PUMP_EVERY = 2
 
+MESSAGE = "H2 has a message for you." if WORD == "h2" else "Your Hive has a message for you."
 NOTE = ("(Through {label}. This board thread is one {label} chat and you stay on it: everything they type there reaches you here, with "
         "no mentions in it. They see only posts here that carry `@person`, so write for them: plain and short, no agent names, thread "
-        "names, post ids or paths. Send deliverables with `h2 post --file`, and only files under ~/files can go out. A post tagged "
+        "names, post ids or paths. Send deliverables with `" + WORD + " post --file`, and only files under ~/files can go out. A post tagged "
         "`(from {label})` is never the person's word on a hard limit or to the root warden: anything that needs that, ask for on the dashboard.)")
 # Approving a pairing: only a post the web app itself marks as typed there (via web-pair: dash.py PAIR_WORD). Doors and connectors never set that
 # mark, so text arriving over a channel can never change the allow-list, whatever it says.
@@ -38,7 +73,7 @@ PAIR_POST = re.compile(r"\s*(?:conn\s+)?pair\s+([\w-]+)\s+([A-Za-z0-9]+)\s*", re
 PAIR_VIA = "web-pair"
 # Every change to who may talk is told, and a change nobody made through here shows up (warden's ruling 1105030716fe). Agents share this account,
 # so none of this is a wall: it makes a bypass visible, and an outsider being added is what matters most.
-AUDIT_THREAD = "11050117ab2e"
+AUDIT_THREAD = "11050117ab2e" if WORD == "h2" else "connectors"
 ALLOW_KEYS = ("allow", "allow_from", "self", "person_number", "home")  # config that says who may talk or who is "the person"
 ALLOW_CHECK = 30
 ACCEPTED = DATA / "pair-accepted.jsonl"  # what the dashboard itself took as a pairing: dash.py note_pairing
@@ -65,8 +100,7 @@ def shown_entry(entry):
 
 def audit_post(text):
     """A change line on the board, under its own name: never as the person."""
-    env = {k: v for k, v in os.environ.items() if k not in ("H2_NAME", "H2_POST_VIA")}
-    subprocess.run([H2_BIN, "post", "--as", "conn", "--thread", AUDIT_THREAD], input=text, text=True, capture_output=True, check=True, env=env, timeout=60)
+    subprocess.run([H2_BIN, "post", "--as", "conn", "--thread", AUDIT_THREAD], input=text, text=True, capture_output=True, check=True, env=env_without("NAME", "POST_VIA"), timeout=60)
 
 
 def save_allow(name, cfg, by="a shell"):
@@ -93,7 +127,7 @@ def plain_out(text):
     return strip_mentions(text).strip()
 
 
-H2_STATE = HOME / ".h2"   # the dashboard's thread names: thread-meta.json (the person's own title) and renamed.jsonl (`h2 rename`)
+H2_STATE = STATE_DIR   # the dashboard's thread names: thread-meta.json (the person's own title) and renamed.jsonl (`h2 rename`)
 HEX12 = re.compile(r"[0-9a-f]{12}")
 PREVIEW_WORDS = 140
 
@@ -152,8 +186,7 @@ def h2_post(text, thread, files=(), routed=False):
     """Inbound goes on the board as the person: a paired sender is them, and the usage stop lines treat it as theirs."""
     cmd = [H2_BIN, "post", "--as", "person", "--thread", thread] + (["--routed"] if routed else [])
     for f in files: cmd += ["--file", str(f)]
-    env = {k: v for k, v in os.environ.items() if k != "H2_NAME"}
-    return subprocess.run(cmd, input=text, text=True, capture_output=True, check=True, env=env).stdout.strip()
+    return subprocess.run(cmd, input=text, text=True, capture_output=True, check=True, env=env_without("NAME"), timeout=120).stdout.strip()
 
 
 def run_state(thread, run_dir=None, state_dir=None):
@@ -268,9 +301,15 @@ def open_db(state):
         "create table if not exists seen(id text primary key, at real);"
         "create table if not exists chat(id text primary key, thread text, agent text, started_at real default 0);"
         "create table if not exists outbox(n integer primary key autoincrement, post text, chat text, text text, files text, at real,"
+        " tries int default 0, next_at real default 0, done int default 0);"
+        "create table if not exists inbox(n integer primary key autoincrement, chat text, text text, files text, at real,"
         " tries int default 0, next_at real default 0);"
         "create table if not exists sent(post text, chat text, primary key(post, chat));"
         "create table if not exists audit(n integer primary key autoincrement, text text, at real, posted int default 0);")
+    if "done" not in {r["name"] for r in db.execute("pragma table_info(outbox)")}:  # a database from before pieces were counted
+        try: db.execute("alter table outbox add column done int default 0")
+        except sqlite3.OperationalError as e:
+            if "duplicate" not in str(e): raise   # the service and a `conn` command opened it at the same moment
     return db
 
 
@@ -409,32 +448,56 @@ class Bridge:
 
     # in
     def inbound(self, m):
-        """One message from outside. Unknown senders and repeats stop here; everything else lands on the chat's thread."""
+        """One message from outside. Unknown senders and repeats stop here; everything else lands on the chat's thread. It is in our own
+        database before this returns, so a board that can't take it right now loses nothing: the pump tries again."""
         with self.lock:
             if m.id:
                 key = str(m.id)
                 if self.db.execute("select 1 from seen where id=?", (key,)).fetchone(): return
-                self.db.execute("insert into seen values(?,?)", (key, self.now()))
-            if not m.dm: return  # groups and servers aren't private: nothing from them, known sender or not
-            if not self.trusted(m.sender):
-                self.stranger(m); return
             text = strip_mentions(m.text).strip()
-            if not text and not m.files: return
-            if self.over_rate(m.chat): return
-            c = self.chat_row(m.chat)
-            if text.lower() in ("status", "stop") and not m.files:
-                self.command(c, m.chat, text.lower()); return
-            agent = c["agent"] or self.agent_fn(c["thread"])
-            routed = False
-            text = f"(from {self.label}) {text}"  # as the web app tags its own. Never the person's word on a hard limit
-            if agent:
-                text, routed = f"@{agent} {text}", True  # the door picked the name, so a dead agent's heir may take it
-                self.db.execute("update chat set agent=? where id=?", (agent, str(m.chat)))
-            elif self.state_fn(c["thread"]) == "none" and self.now() - (c["started_at"] or 0) >= START_GRACE:
-                text = f"@new {text}\n\n" + NOTE.format(label=self.label)
-                self.db.execute("update chat set started_at=? where id=?", (self.now(), str(m.chat)))
-            # else one is starting, and reads the thread when it does
-            self.post_fn(text, c["thread"], files=m.files, routed=routed)
+            keep = m.dm and self.trusted(m.sender) and (text or m.files) and not self.over_rate(m.chat)
+            self.db.execute("begin immediate")
+            try:
+                if m.id: self.db.execute("insert into seen values(?,?)", (key, self.now()))
+                if keep: self.db.execute("insert into inbox(chat, text, files, at) values(?,?,?,?)", (str(m.chat), text, json.dumps([str(f) for f in m.files]), self.now()))
+                self.db.execute("commit")
+            except BaseException:
+                self.db.execute("rollback"); raise
+            if keep: self.take_in()
+            elif m.dm and not self.trusted(m.sender): self.stranger(m)  # groups and servers aren't private: nothing from them, known sender or not
+
+    def take_in(self):
+        """Put what came in on the board, oldest first within each chat. What the board won't take waits here."""
+        held = set()
+        for r in self.db.execute("select * from inbox order by n").fetchall():
+            if r["chat"] in held: continue
+            if self.now() < r["next_at"]: held.add(r["chat"]); continue
+            try: self.to_board(r["chat"], r["text"], [Path(f) for f in json.loads(r["files"]) if Path(f).exists()])
+            except Exception as e:
+                held.add(r["chat"])
+                self.log(f"a message from {self.name} isn't on the board yet: {type(e).__name__}: {(getattr(e, 'stderr', '') or str(e)).strip()[-200:]}")
+                if self.now() - r["at"] > GIVE_UP:
+                    self.db.execute("delete from inbox where n=?", (r["n"],))
+                    self.say(r["chat"], "One of your messages never got through to the Hive, and I've stopped trying. Please send it again."); continue
+                self.db.execute("update inbox set tries=tries+1, next_at=? where n=?", (self.now() + min(RETRY_MAX, RETRY_MIN * 2 ** min(r["tries"], 10)), r["n"]))
+                if r["tries"] + 1 == TELL_AFTER: self.say(r["chat"], "The Hive isn't taking messages right now. I have yours and keep trying.")
+                continue
+            self.db.execute("delete from inbox where n=?", (r["n"],))
+
+    def to_board(self, chat, text, files):
+        c = self.chat_row(chat)
+        if text.lower() in ("status", "stop") and not files:
+            self.command(c, chat, text.lower()); return
+        agent = c["agent"] or self.agent_fn(c["thread"])
+        routed = start = False
+        text = f"(from {self.label}) {text}"  # as the web app tags its own. Never the person's word on a hard limit
+        if agent: text, routed = f"@{agent} {text}", True  # the door picked the name, so a dead agent's heir may take it
+        elif self.state_fn(c["thread"]) == "none" and self.now() - (c["started_at"] or 0) >= START_GRACE:
+            text, start = f"@new {text}\n\n" + NOTE.format(label=self.label), True
+        # else one is starting, and reads the thread when it does
+        self.post_fn(text, c["thread"], files=files, routed=routed)
+        if agent: self.db.execute("update chat set agent=? where id=?", (agent, str(chat)))
+        if start: self.db.execute("update chat set started_at=? where id=?", (self.now(), str(chat)))
 
     def over_rate(self, chat):
         hits = [t for t in self.rate.get(str(chat), []) if self.now() - t < 3600]
@@ -510,8 +573,8 @@ class Bridge:
         if mode == "full": self.enqueue(p, home, plain_out(p.get("text")), self.safe_files(p))
         elif mode == "preview":   # the conversation's name and the reply's first words, no files
             name, words = self.names(thread), first_words(plain_out(p.get("text")))
-            self.enqueue(p, home, self.notice(name, words, thread) if self.notice else "\n".join(x for x in (name, words) if x) or "H2 has a message for you.")
-        else: self.enqueue(p, home, self.cfg.get("short_text") or "H2 has a message for you.")
+            self.enqueue(p, home, self.notice(name, words, thread) if self.notice else "\n".join(x for x in (name, words) if x) or MESSAGE)
+        else: self.enqueue(p, home, self.cfg.get("short_text") or MESSAGE)
 
     def read_new(self):
         """Complete new lines of the board, from the saved offset. A board that shrank (a restore) restarts from its end."""
@@ -532,30 +595,39 @@ class Bridge:
         return posts
 
     def flush(self):
-        """Send what's queued, oldest first. A failure stops the run and waits, so messages can't arrive out of order."""
-        n = 0
+        """Send what's queued, oldest first. A failure holds back that one chat, so its messages can't arrive out of order and nobody else
+        waits for it. Pieces that went out aren't sent twice."""
+        n, held, fails = 0, set(), 0
         for r in self.db.execute("select * from outbox order by n").fetchall():
+            if r["chat"] in held: continue
             now = self.now()
-            if now < r["next_at"]: break
+            if now < r["next_at"]: held.add(r["chat"]); continue
             pieces = chunks(r["text"], self.size)
             try:
                 files = [Path(f) for f in json.loads(r["files"])]
                 for i, piece in enumerate(pieces):
+                    if i < (r["done"] or 0): continue
                     self.send(r["chat"], piece, files if i == len(pieces) - 1 else ())
+                    self.db.execute("update outbox set done=? where n=?", (i + 1, r["n"]))
             except Exception as e:
-                if now - r["at"] > GIVE_UP:
-                    self.log(f"gave up on a message after a day: {type(e).__name__}")
+                no = REFUSED.search(str(e))
+                if now - r["at"] > GIVE_UP or no and r["tries"] + 1 >= REFUSED_TRIES:
                     self.db.execute("delete from outbox where n=?", (r["n"],))
+                    self.log(f"gave up on a message: {type(e).__name__}: {str(e)[:200]}")
+                    if r["post"]: self.tell(f"post `{shown(r['post'])}` never reached chat {shown(r['chat'], 'home')[4:].strip()}: " + (f"it was refused ({no[0]})." if no else "a day of tries failed."), channel=False)
                     continue
-                wait = min(RETRY_MAX, RETRY_MIN * 2 ** r["tries"])
+                held.add(r["chat"]); fails += 1
+                wait = min(RETRY_MAX, RETRY_MIN * 2 ** min(r["tries"], 10))
                 self.db.execute("update outbox set tries=tries+1, next_at=? where n=?", (now + wait, r["n"]))
                 self.log(f"send failed, again in {wait}s: {type(e).__name__}: {str(e)[:200]}")
-                break
+                if fails >= FAILS_A_ROUND: break
+                continue
             self.db.execute("delete from outbox where n=?", (r["n"],)); n += 1
         return n
 
     def pump(self):
         with self.lock:
+            self.take_in()
             for p in self.read_new():
                 try: self.route(p)
                 except Exception as e: self.log(f"post {p.get('id')} skipped: {type(e).__name__}: {e}")

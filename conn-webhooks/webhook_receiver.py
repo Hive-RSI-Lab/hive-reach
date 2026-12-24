@@ -133,7 +133,7 @@ def render(service, event, body):
 def post(service, text):
     """Through `h2 post` under this module's name. A sender's name in the environment must not win over it, and only config can name an agent."""
     cmd = [C.H2_BIN, "post", "--as", FROM, "--thread", service["thread"]] + (["--to", service["agent"]] if service["agent"] else [])
-    env = {k: v for k, v in os.environ.items() if k not in ("H2_NAME", "H2_BROKER", "H2_POST_VIA")}
+    env = C.env_without("NAME", "BROKER", "POST_VIA")
     subprocess.run(cmd, input=text, text=True, capture_output=True, check=True, timeout=POST_TIMEOUT, env=env)
 
 

@@ -54,7 +54,7 @@ class WhatsApp(C.Connector):
         return list(self.cfg["cmd"]) if self.cfg.get("cmd") else [shutil.which("node") or "node", str(HERE / "bridge.mjs")]
 
     def ready(self):
-        if not self.me: return 'no number: put your own WhatsApp number in ~/.config/h2/conn/whatsapp.json as "self": "46701234567"'
+        if not self.me: return 'no number: put your own WhatsApp number in ' + C.tilde(C.CONFIG / "whatsapp.json") + ' as "self": "46701234567"'
         if not self.cfg.get("cmd") and not (HERE / "node_modules/@whiskeysockets").is_dir():
             return "the WhatsApp bridge isn't installed: run `python3 -I ~/modules/reach/conn-whatsapp/link.py` (read the README first)"
         if not self.session.is_dir() or not any(self.session.iterdir()):

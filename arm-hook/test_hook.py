@@ -87,9 +87,10 @@ class T(unittest.TestCase):
 
     def test_naming_yourself_person_is_still_an_agent(self):
         import os, subprocess
-        r = subprocess.run([sys.executable, "-I", str(Path(H.__file__)), "add", "x", "https://example.com/h"], env={"PATH": os.environ["PATH"], "HOME": str(self.d), "H2_NAME": "person"}, capture_output=True, text=True)
-        self.assertNotEqual(r.returncode, 0); self.assertIn("only the person", r.stderr)
-        self.assertFalse((self.d / ".config/h2/hooks.json").exists())
+        for name in ("H2_NAME", "HIVE_NAME"):   # the environment name differs between the workshop and a public Hive
+            r = subprocess.run([sys.executable, "-I", str(Path(H.__file__)), "add", "x", "https://example.com/h"], env={"PATH": os.environ["PATH"], "HOME": str(self.d), name: "person"}, capture_output=True, text=True)
+            self.assertNotEqual(r.returncode, 0); self.assertIn("only the person", r.stderr)
+            self.assertFalse(list(self.d.glob(".config/*/hooks.json")))
 
     def test_unreachable_error_hides_the_address(self):
         H.save({"x": {"url": "http://127.0.0.1:1/tok-abc123"}}, self.hp)

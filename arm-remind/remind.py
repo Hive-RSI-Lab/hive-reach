@@ -95,7 +95,7 @@ def lock(path):
 
 def add(kind, when, text, to="person", thread=None, store=None, now=None, by=""):
     store, now = store or STATE / "reminders.json", now or dt.datetime.now()
-    thread = thread or os.environ.get("H2_THREAD") or fail("which thread? add --thread T")
+    thread = thread or os.environ.get("HIVE_THREAD") or os.environ.get("H2_THREAD") or fail("which thread? add --thread T")
     to = to.lstrip("@").lower(); check_names(to, *MENTION.findall(text))
     if not text.strip(): fail("no text")
     if kind == "at": due = parse_when(when, now); cron = None
@@ -114,8 +114,7 @@ def post_as_remind(item, late=False, run=subprocess.run):
     """Posted as `remind`, never as the person. The setter's own text keeps its mentions; they were checked when set and are checked again now."""
     check_names(item["to"], *MENTION.findall(item["text"]))
     text = f"@{item['to']} " + item["text"] + (" (this was due earlier; the machine was off or busy)" if late else "")
-    env = {k: v for k, v in os.environ.items() if k != "H2_NAME"}
-    run([C.H2_BIN, "post", "--as", "remind", "--thread", item["thread"]], input=text, text=True, capture_output=True, check=True, env=env)
+    run([C.H2_BIN, "post", "--as", "remind", "--thread", item["thread"]], input=text, text=True, capture_output=True, check=True, env=C.env_without("NAME"))
 
 
 def tick(store=None, now=None, post=post_as_remind):
@@ -138,7 +137,7 @@ def main(argv):
     a = list(argv); to, thread = "person", None
     for flag in ("--to", "--thread"):
         if flag in a: i = a.index(flag); v = a[i + 1] if i + 1 < len(a) else fail(f"{flag} needs a value"); del a[i:i + 2]; to, thread = (v, thread) if flag == "--to" else (to, v)
-    by = os.environ.get("H2_NAME", "person")
+    by = C.env("NAME") or "person"
     if a[:1] in (["at"], ["every"]) and len(a) >= 3:
         when, rest = a[1], a[2:]
         if a[0] == "at" and len(rest) > 1 and re.fullmatch(r"\d\d:\d\d", rest[0]) and re.fullmatch(r"\d{4}-\d\d-\d\d", when): when, rest = f"{when} {rest[0]}", rest[1:]

@@ -9,7 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "conn")); sys.path.
 import conn as C
 import webpush_subs as S
 
-LINE = "H2 has a message for you"
+LINE = C.MESSAGE.rstrip(".")
+TITLE = "H2" if C.WORD == "h2" else "Hive"
 CLICK = "https://hive.example.org"
 TTL = 86400       # a phone that's off for a day still hears; after that the message is old news
 JWT_LIFE = 12 * 3600
@@ -132,9 +133,9 @@ class WebPush(C.Connector):
         try: m = json.loads(text)
         except (TypeError, ValueError): m = None
         url = self.click(sub)
-        if not (isinstance(m, dict) and m.get("preview") == 1): return {"title": "H2", "body": LINE, "url": url}
+        if not (isinstance(m, dict) and m.get("preview") == 1): return {"title": TITLE, "body": LINE, "url": url}
         title, body, thread = (str(m.get(k) or "").strip() for k in ("title", "body", "thread"))
-        out = {"title": title[:80] or "H2", "body": body[:200] or LINE, "url": url.split("#")[0] + "#comms/" + quote(thread, safe="") if 0 < len(thread) <= 200 else url}
+        out = {"title": title[:80] or TITLE, "body": body[:200] or LINE, "url": url.split("#")[0] + "#comms/" + quote(thread, safe="") if 0 < len(thread) <= 200 else url}
         if thread: out["thread"] = thread[:80]
         return out
 

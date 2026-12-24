@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""hook: outgoing webhooks to destinations the person approved, listed in ~/.config/h2/hooks.json.
+"""hook: outgoing webhooks to destinations the person approved, listed in ~/.config/hive/hooks.json (h2 for hive on an H2).
   hook add NAME URL [--sign] [--post ID]   (the person types it; an agent must point at the person's own post that holds the URL)
   hook send NAME TEXT (or - for stdin)     hook list     hook rm NAME
-Nothing leaves that holds a value from ~/.config/h2/secrets. Redirects are never followed. --sign adds an HMAC with the key in secret arm-hook-NAME."""
+Nothing leaves that holds a value from the secrets folder next to it. Redirects are never followed. --sign adds an HMAC with the key in secret arm-hook-NAME."""
 import datetime as dt, hashlib, hmac, json, os, re, sys, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "conn"))
 import conn as C
 
-HOOKS = C.HOME / ".config/h2/hooks.json"
+HOOKS = C.SETTINGS / "hooks.json"
 MAX_TEXT = 4000
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}$")
 # Shapes of keys that are secrets whether or not they sit in the box.
@@ -115,7 +115,7 @@ def main(argv):
     sign = "--sign" in a; a = [x for x in a if x != "--sign"]
     post = None
     if "--post" in a: i = a.index("--post"); post = a[i + 1] if i + 1 < len(a) else None; del a[i:i + 2]
-    agent = bool(os.environ.get("H2_NAME"))  # every agent run has a name; calling yourself "person" doesn't make you the person
+    agent = bool(C.env("NAME"))  # every agent run has a name; calling yourself "person" doesn't make you the person
     if cmd == "add" and len(a) == 2: add(a[0], a[1], sign, post, agent=agent); print(f"added {a[0]}")
     elif cmd == "send" and len(a) >= 2:
         send(a[0], sys.stdin.read() if a[1:] == ["-"] else " ".join(a[1:])); print("sent")

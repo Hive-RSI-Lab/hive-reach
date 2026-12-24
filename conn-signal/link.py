@@ -1,6 +1,6 @@
 """Links H2 to the person's Signal as a second device. Run by the person: python3 -I link.py +46701234567
 Fetches signal-cli (the official AsamK/signal-cli GitHub release, checked against GitHub's published sha256) if it isn't there,
-shows the link as a QR code and text, and keeps the session in ~/.config/h2/secrets/conn-signal-session (mode 700)."""
+shows the link as a QR code and text, and keeps the session in ~/.config/hive/secrets/conn-signal-session (mode 700)."""
 import hashlib, json, os, shutil, subprocess, sys, tarfile, tempfile, urllib.request
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "conn"))

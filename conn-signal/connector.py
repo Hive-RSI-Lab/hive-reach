@@ -43,7 +43,7 @@ class Signal(C.Connector):
         return [str(BIN)] if BIN.exists() else [shutil.which("signal-cli") or str(BIN)]
 
     def ready(self):
-        if not self.me: return 'no number: put your own Signal number in ~/.config/h2/conn/signal.json as "self": "+46..."'
+        if not self.me: return 'no number: put your own Signal number in ' + C.tilde(C.CONFIG / "signal.json") + ' as "self": "+46..."'
         if str(self.cfg["self"]) != self.me: return 'write "self" with no spaces or dashes, like "+46701234567"'
         if not (Path(self.argv()[0]).exists() or shutil.which(self.argv()[0])):
             return "signal-cli isn't installed: run `python3 -I ~/modules/reach/conn-signal/link.py` (it fetches it)"

@@ -24,7 +24,7 @@ class IMessage(C.Connector):
         self.now = time.time
 
     def ready(self):
-        if not self.me: return 'no handle: put your own iMessage phone number or email in ~/.config/h2/conn/imessage.json as "self"'
+        if not self.me: return 'no handle: put your own iMessage phone number or email in ' + C.tilde(C.CONFIG / "imessage.json") + ' as "self"'
         if str(self.cfg["self"]).strip() != self.me or not S.norm_handle(self.me): return '"self" is not a usable phone number or email'
         if not self.spool.is_dir(): return "the spool isn't there yet: run `conn on imessage` once, then set up the Mac (see the README)"
         if self.spool.stat().st_mode & 0o077: return f"the spool at {self.spool} is readable by others: chmod 700 it"

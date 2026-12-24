@@ -136,7 +136,7 @@ class Send(Base):
         rs, plain = open_body(body, key, auth)
         self.assertEqual(rs, 4096)
         self.assertEqual(plain[-1], 2)
-        self.assertEqual(json.loads(plain[:-1]), {"title": "H2", "body": N.LINE, "url": "https://h2.example/"})
+        self.assertEqual(json.loads(plain[:-1]), {"title": N.TITLE, "body": N.LINE, "url": "https://h2.example/"})
         for word in ("secret", "plan"): self.assertNotIn(word, json.dumps(hd))
 
     def test_vapid_token_verifies_against_the_public_key(self):
@@ -281,24 +281,24 @@ class ThroughTheBridge(Base):
         self.assertEqual(got["thread"], "trip-1122")
         self.assertNotIn("topic", {k.lower() for k in hd})   # alerts from two chats must not replace each other at the push service
 
-    def test_an_untitled_board_id_is_called_h2(self):
+    def test_an_untitled_board_id_gets_the_hives_name(self):
         key, auth = self.sub(link="https://h2.example/")
         self.pump(self.conn(), thread="0123456789ab", text="@person all set")
         got = json.loads(open_body(Fake.got[0][1], key, auth)[1][:-1])
-        self.assertEqual((got["title"], got["body"], got["url"]), ("H2", "all set", "https://h2.example/#comms/0123456789ab"))
+        self.assertEqual((got["title"], got["body"], got["url"]), (N.TITLE, "all set", "https://h2.example/#comms/0123456789ab"))
 
     def test_short_keeps_the_fixed_line(self):
         key, auth = self.sub(link="https://h2.example/")
         self.pump(self.conn(pings="short"))
         hd = {k.lower(): v for k, v in Fake.got[0][2].items()}
-        self.assertEqual(json.loads(open_body(Fake.got[0][1], key, auth)[1][:-1]), {"title": "H2", "body": N.LINE, "url": "https://h2.example/"})
+        self.assertEqual(json.loads(open_body(Fake.got[0][1], key, auth)[1][:-1]), {"title": N.TITLE, "body": N.LINE, "url": "https://h2.example/"})
         self.assertEqual(hd["topic"], "h2-waiting")
 
     def test_only_a_preview_is_shown(self):
         """`conn send webpush` text, or a lookalike without the marker, still sends the fixed line."""
         c = self.conn(); sub = {"link": "https://h2.example/"}
         for text in ("the secret plan", json.dumps({"title": "x", "body": "secret"}), json.dumps([1]), "", None):
-            self.assertEqual(c.alert(text, sub), {"title": "H2", "body": N.LINE, "url": "https://h2.example/"}, text)
+            self.assertEqual(c.alert(text, sub), {"title": N.TITLE, "body": N.LINE, "url": "https://h2.example/"}, text)
         a = c.alert(c.notice("T" * 200, "w" * 500, "a b/c"), sub)
         self.assertEqual((len(a["title"]), len(a["body"]), a["url"]), (80, 200, "https://h2.example/#comms/a%20b%2Fc"))
 
