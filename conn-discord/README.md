@@ -21,4 +21,4 @@ You do not need to turn on the Message Content intent: direct messages come with
 - Mentions in replies never ping anyone.
 - If the gateway link drops it reconnects and resumes the session; a missed heartbeat reply is treated as a dead link.
 
-Config (optional, in `~/.config/h2/conn/discord.json`): `api` and `gateway` override the Discord addresses, which is how the tests use a fake.
+Config (optional, in `~/.config/hive/conn/discord.json`): `api` and `gateway` override the Discord addresses, which is how the tests use a fake.

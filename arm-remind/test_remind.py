@@ -1,5 +1,5 @@
 """python3 -I test_remind.py"""
-import datetime as dt, sys, tempfile, unittest, unittest.mock
+import datetime as dt, os, sys, tempfile, unittest, unittest.mock
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import remind as R
@@ -56,7 +56,9 @@ class T(unittest.TestCase):
         with self.assertRaises(SystemExit): R.post_as_remind({**it, "text": "@rootwarden hi"}, run=lambda *a, **k: None)
 
     def test_needs_a_thread_and_a_cap(self):
-        with self.assertRaises(SystemExit): R.add("at", "+1h", "x", store=self.st, now=NOW, thread=None)
+        with unittest.mock.patch.dict(os.environ):
+            for k in ("HIVE_THREAD", "H2_THREAD"): os.environ.pop(k, None)
+            with self.assertRaises(SystemExit): R.add("at", "+1h", "x", store=self.st, now=NOW, thread=None)
         for _ in range(R.MAX_ITEMS): self.add("at", "+1h", "x")
         with self.assertRaises(SystemExit): self.add("at", "+1h", "x")
 

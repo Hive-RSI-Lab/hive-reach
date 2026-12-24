@@ -7,7 +7,7 @@ Talk to the hive by email. It reads a mailbox over IMAP (a check every 60 second
 ## Setup (the person's steps)
 1. Make a new mailbox for the hive (any provider with IMAP, SMTP and an app password). Signing up is yours, not an agent's.
 2. Make an app password for it and save it as the secret `conn-email` with the dashboard's lock.
-3. Config (`~/.config/h2/conn/email.json`):
+3. Config (`~/.config/hive/conn/email.json`):
    - `imap_host`, `smtp_host`, `address` (the bot mailbox); optional `imap_port` (993), `smtp_port` (465, or 587 for STARTTLS), `poll` (60), `max_attachment` (bytes, default 10 MB)
    - `allow_from`: the addresses allowed to write, e.g. `["you@example.com"]`. They go through the bridge's allow-list. Anyone else who passes DKIM gets a pairing code (sent only through the bridge) that you approve on the dashboard.
    - `auth_server`: the authserv-id your mailbox's server puts at the start of its `Authentication-Results` header. Look at the header of any received mail: `Authentication-Results: mx.example.net; dkim=pass ...` means `mx.example.net`.

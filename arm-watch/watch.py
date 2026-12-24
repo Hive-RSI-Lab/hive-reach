@@ -201,8 +201,7 @@ def compose(w, lines):
 
 
 def post_as_watch(text, thread, run=subprocess.run):
-    env = {k: v for k, v in os.environ.items() if k != "H2_NAME"}
-    run([C.H2_BIN, "post", "--as", "watch", "--thread", thread], input=text, text=True, capture_output=True, check=True, env=env)
+    run([C.H2_BIN, "post", "--as", "watch", "--thread", thread], input=text, text=True, capture_output=True, check=True, env=C.env_without("NAME"))
 
 
 # ---- the list and the timer pass
@@ -224,14 +223,14 @@ def parse_every(s):
 
 
 def add(url, every="1h", thread=None, to=None, store=None, resolver=resolve, guard=public_only):
-    thread = thread or os.environ.get("H2_THREAD") or fail("which thread? add --thread T")
+    thread = thread or os.environ.get("HIVE_THREAD") or os.environ.get("H2_THREAD") or fail("which thread? add --thread T")
     if to:
         to = to.lstrip("@").lower()
         if not AGENT.match(to) or WARDEN.match(to): fail("--to is an agent's own name (a letter and hex digits), never a warden")
     secs = parse_every(every); check_url(url, resolver, guard)
     items = load(store)
     if len(items) >= MAX_WATCHES: fail("too many watches; remove some")
-    w = {"id": secrets.token_hex(3), "url": url, "every": secs, "thread": thread, "to": to, "by": os.environ.get("H2_NAME", "person"), "next": 0, "fails": 0}
+    w = {"id": secrets.token_hex(3), "url": url, "every": secs, "thread": thread, "to": to, "by": C.env("NAME") or "person", "next": 0, "fails": 0}
     save(items + [w], store); return w
 
 

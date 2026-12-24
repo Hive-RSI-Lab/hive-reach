@@ -10,4 +10,4 @@ Set up (your steps):
 3. `conn set gotify server https://gotify.example.com`
 4. Save the token as `conn-gotify` with the dashboard's lock.
 
-Content-free by default: the push says only "H2 has a message for you." Words go out only if the server is https and you set `conn set gotify carry_words true`; over http they never do. Can't do: receiving, files.
+Content-free by default: the push says only "Your Hive has a message for you." Words go out only if the server is https and you set `conn set gotify carry_words true`; over http they never do. Can't do: receiving, files.

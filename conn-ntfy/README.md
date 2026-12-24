@@ -2,7 +2,7 @@
 
 Push to your phone through ntfy. One way only.
 
-On the public server (ntfy.sh) anyone who knows a topic can read it or publish to it, so each push there says only "H2 has a message for you." and links to the dashboard. The words are dropped inside `send`. Nothing is read back from the topic.
+On the public server (ntfy.sh) anyone who knows a topic can read it or publish to it, so each push there says only "Your Hive has a message for you." and links to the dashboard. The words are dropped inside `send`. Nothing is read back from the topic.
 
 ## Set up (your steps)
 

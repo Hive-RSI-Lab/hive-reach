@@ -9,7 +9,7 @@ Reads Home Assistant state and, only where the person has said so, calls service
 ## Setup (the person does this, no agent signs up for anything)
 
 1. In Home Assistant, make a long-lived access token (profile page). Put it in the secret box as `conn-homeassistant`.
-2. Write `~/.config/h2/homeassistant.json`:
+2. Write `~/.config/hive/homeassistant.json`:
 
         {"url": "https://homeassistant.local:8123",
          "allow": [{"entity": "light.desk", "services": ["light.turn_on", "light.turn_off"]},

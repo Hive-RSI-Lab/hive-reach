@@ -12,7 +12,9 @@ SUFFIXES = (".push.apple.com", ".notify.windows.com")
 
 
 def state_dir(home): return Path(home) / ".local/state/conn/webpush"
-def config_file(home): return Path(home) / ".config/h2/conn/webpush.json"
+def config_file(home):
+    h = Path(home); word = "h2" if (h / ".h2").exists() and not (h / ".hive").exists() else "hive"   # as in conn.py, which the dashboard doesn't load
+    return h / ".config" / word / "conn/webpush.json"
 
 
 def unb64(s):

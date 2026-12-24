@@ -1,6 +1,6 @@
 """Links H2 to the person's WhatsApp as a device. Run by the person: python3 -I link.py
 Installs the Baileys bridge into this folder with npm (once), shows a QR code to scan in WhatsApp > Linked devices, and keeps the
-session in ~/.config/h2/secrets/conn-whatsapp-session (mode 700). Read the README first: unofficial clients can get a number banned."""
+session in ~/.config/hive/secrets/conn-whatsapp-session (mode 700). Read the README first: unofficial clients can get a number banned."""
 import json, os, shutil, subprocess, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "conn"))

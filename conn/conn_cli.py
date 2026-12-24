@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """conn: the connectors. `conn list` shows each and what it still needs. README.md explains the rest."""
-import argparse, importlib.util, json, os, re, subprocess, sys, time
+import argparse, importlib.util, json, os, pwd, re, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -76,6 +76,16 @@ def cmd_ready(a):
     if missing: sys.exit(f"conn {a.name}: {missing}")
 
 
+def put_unit(dest, account=None):
+    """The unit, linked to ours. Where this Hive is a folder inside somebody's account, systemd's %h is that account's home and not
+    the Hive's, so there the unit is written out with the real paths."""
+    dest.unlink(missing_ok=True)
+    if Path(account or pwd.getpwuid(os.getuid()).pw_dir).resolve() == C.HOME.resolve(): dest.symlink_to(HERE / "conn@.service"); return
+    home = str(C.HOME).replace("%", "%%")
+    text = (HERE / "conn@.service").read_text().replace("%h/.local/bin:", "%h/.local/bin:%h/core:").replace("%h/modules/reach/conn/conn_cli.py", '"' + str(HERE / "conn_cli.py").replace("%", "%%") + '"').replace("%h", home)
+    dest.write_text(text.replace("[Service]\n", f'[Service]\nEnvironment="HOME={home}"\n'))
+
+
 def cmd_on(a):
     c = load(a.name)
     changes = c.setup() or {}
@@ -84,11 +94,13 @@ def cmd_on(a):
     missing = c.ready()
     if missing: sys.exit(f"conn {a.name}: {missing}")
     UNITS.mkdir(parents=True, exist_ok=True)
-    link = UNITS / "conn@.service"
-    link.unlink(missing_ok=True); link.symlink_to(HERE / "conn@.service")
+    put_unit(UNITS / "conn@.service")
     systemctl("daemon-reload")
     r = systemctl("enable", "--now", UNIT.format(a.name))
     if r.returncode: sys.exit(f"conn {a.name}: {r.stderr.strip()}")
+    time.sleep(2)   # long enough for a start that fails at once to show
+    st = state(a.name)
+    if st != "active": sys.exit(f"conn {a.name}: it is switched on but not running ({st}). `conn log {a.name}` says why.")
     print(f"{a.name} is on. `conn log {a.name}` shows how it's doing.")
 
 
@@ -105,8 +117,8 @@ PERSON_KEYS = {"allow_from", "self", "person_number", "enabled", "allow_http"}  
 
 
 def person_only(what):
-    """Only the person approves who may talk: on the dash (`pair NAME CODE`), or in a shell of their own. Agents have H2_NAME set."""
-    if os.environ.get("H2_NAME"): sys.exit(f"conn {what}: only the person can do this, by typing `pair NAME CODE` on the dashboard.")
+    """Only the person approves who may talk: on the dash (`pair NAME CODE`), or in a shell of their own. Agents have HIVE_NAME or H2_NAME set."""
+    if C.env("NAME"): sys.exit(f"conn {what}: only the person can do this, by typing `pair NAME CODE` on the dashboard.")
 
 
 def cmd_pair(a):
@@ -126,7 +138,7 @@ def cmd_accept(a):
 
 
 def cmd_deny(a):
-    need(a.name); bridge(a.name).deny(a.id, by=os.environ.get("H2_NAME") or "a shell"); print(f"{a.id} is off {a.name}")
+    need(a.name); bridge(a.name).deny(a.id, by=C.env("NAME") or "a shell"); print(f"{a.id} is off {a.name}")
 
 
 def cmd_who(a):

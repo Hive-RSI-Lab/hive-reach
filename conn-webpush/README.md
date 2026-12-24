@@ -2,18 +2,18 @@
 
 Sends a real Web Push to the browsers and phones that opted in on the dashboard, so it works with the page closed. A post addressed to the person sends each of them an alert that names the conversation and gives the first 140 or so characters of the reply, and a tap opens that conversation. Push services (Google, Mozilla, Apple, Microsoft) are third parties, so the payload is encrypted end to end to each browser (RFC 8291): the push service carries it without being able to read it. It is also signed with this machine's VAPID key (RFC 8292). Each conversation keeps its own alert on the phone, so a second reply from another chat doesn't hide the first.
 
-To send the old fixed line instead ("H2 has a message for you" and a link, whatever the post said), set `"pings": "short"` in `~/.config/h2/conn/webpush.json` and restart the service. A key made before previews existed is still on `short` and keeps the fixed line until you change it. `conn send webpush` always sends the fixed line. The phone alert through ntfy (dash `phone.py`) stays one fixed line: anyone who knows the topic can read ntfy.
+To send the old fixed line instead ("Your Hive has a message for you" and a link, whatever the post said), set `"pings": "short"` in `~/.config/hive/conn/webpush.json` and restart the service. A key made before previews existed is still on `short` and keeps the fixed line until you change it. `conn send webpush` always sends the fixed line. The phone alert through ntfy (dash `phone.py`) stays one fixed line: anyone who knows the topic can read ntfy.
 
 ## Setup
 
-1. Run `conn on webpush`. It makes the keypair on this machine, saves the private half in `~/.config/h2/secrets/conn-webpush` and starts the service. Needs `cryptography` on the system Python for this step; the service itself gets it through uv.
+1. Run `conn on webpush`. It makes the keypair on this machine, saves the private half in `~/.config/hive/secrets/conn-webpush` and starts the service. Needs `cryptography` on the system Python for this step; the service itself gets it through uv.
 2. Restart the dashboard once, if it has been running since before this module was added.
 3. In each browser: Settings, "Push notifications", "Turn on push". The browser asks once.
 4. On an iPhone or iPad, first add the dashboard to the Home Screen and open it from there. Apple offers push only to an installed page.
 
 ## What it keeps
 
-- The private key: only in the secrets file, mode 600. The dashboard reads only the public key, from `~/.config/h2/conn/webpush.json`.
+- The private key: only in the secrets file, mode 600. The dashboard reads only the public key, from `~/.config/hive/conn/webpush.json`.
 - Subscriptions: `~/.local/state/conn/webpush/subscriptions.json`, mode 600. At most 20, oldest dropped. Only a full sign-in can read the count, add one or remove one. One made over Tailscale is kept with that device's id, and turning the device off in Settings, under Open on your phone, removes it.
 
 Running `conn on webpush` again keeps the existing key. If you delete the key, every browser has to turn push off and on again.

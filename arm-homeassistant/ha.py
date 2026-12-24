@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ha: an existing Home Assistant, over REST. The URL is in ~/.config/h2/homeassistant.json and the long-lived token in secret conn-homeassistant.
+"""ha: an existing Home Assistant, over REST. The URL is in ~/.config/hive/homeassistant.json (h2 for hive on an H2) and the long-lived token in secret conn-homeassistant.
   ha state ENTITY        ha call DOMAIN.SERVICE ENTITY        ha allowed
 Calls go only to the entities and services in the allow-list (see README). With no list, `ha call` refuses everything."""
 import json, re, sys, urllib.parse
@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "conn"))
 import conn as C
 
-CONFIG = C.HOME / ".config/h2/homeassistant.json"
+CONFIG = C.SETTINGS / "homeassistant.json"
 DANGEROUS_WORDS = re.compile(r"garage|door|gate|lock|alarm|siren|security", re.I)
 ENTITY = re.compile(r"[a-z_]+\.[a-z0-9_]+$")
 SERVICE = re.compile(r"[a-z_]+\.[a-z0-9_]+$")
@@ -50,8 +50,8 @@ def api(cfg, method, path, body=None, secret_path=None, call=C.http):
     tok = C.read_secret("conn-homeassistant", secret_path)
     if not tok: fail("no token yet. Save a long-lived access token in the dashboard's secret box as conn-homeassistant.")
     base = (cfg.get("url") or "").rstrip("/")
-    if urllib.parse.urlsplit(base).scheme not in ("http", "https"): fail("set \"url\" (http:// or https://) in ~/.config/h2/homeassistant.json")
-    if why := C.plain_refused(base, cfg): fail(why + " in ~/.config/h2/homeassistant.json")
+    if urllib.parse.urlsplit(base).scheme not in ("http", "https"): fail(f"set \"url\" (http:// or https://) in {C.tilde(CONFIG)}")
+    if why := C.plain_refused(base, cfg): fail(f"{why} in {C.tilde(CONFIG)}")
     try: return call(method, base + path, body, {"Authorization": "Bearer " + tok}, 20)
     except (RuntimeError, OSError) as e: fail("Home Assistant said no or didn't answer (" + str(e).replace(tok, "***")[:80] + ")")
 

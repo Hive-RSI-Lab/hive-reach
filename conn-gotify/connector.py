@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "conn"))
 import conn as C
 
-LINE = "H2 has a message for you."
+LINE = C.MESSAGE
 
 
 class Gotify(C.Connector):
