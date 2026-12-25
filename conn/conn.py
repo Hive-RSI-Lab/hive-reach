@@ -303,11 +303,12 @@ def open_db(state):
         "create table if not exists outbox(n integer primary key autoincrement, post text, chat text, text text, files text, at real,"
         " tries int default 0, next_at real default 0, done int default 0);"
         "create table if not exists inbox(n integer primary key autoincrement, chat text, text text, files text, at real,"
-        " tries int default 0, next_at real default 0);"
+        " tries int default 0, next_at real default 0, sender text);"
         "create table if not exists sent(post text, chat text, primary key(post, chat));"
         "create table if not exists audit(n integer primary key autoincrement, text text, at real, posted int default 0);")
-    if "done" not in {r["name"] for r in db.execute("pragma table_info(outbox)")}:  # a database from before pieces were counted
-        try: db.execute("alter table outbox add column done int default 0")
+    for table, col, kind in (("outbox", "done", "int default 0"), ("inbox", "sender", "text")):  # a database from before these were kept
+        if col in {r["name"] for r in db.execute(f"pragma table_info({table})")}: continue
+        try: db.execute(f"alter table {table} add column {col} {kind}")
         except sqlite3.OperationalError as e:
             if "duplicate" not in str(e): raise   # the service and a `conn` command opened it at the same moment
     return db
@@ -459,7 +460,7 @@ class Bridge:
             self.db.execute("begin immediate")
             try:
                 if m.id: self.db.execute("insert into seen values(?,?)", (key, self.now()))
-                if keep: self.db.execute("insert into inbox(chat, text, files, at) values(?,?,?,?)", (str(m.chat), text, json.dumps([str(f) for f in m.files]), self.now()))
+                if keep: self.db.execute("insert into inbox(chat, text, files, at, sender) values(?,?,?,?,?)", (str(m.chat), text, json.dumps([str(f) for f in m.files]), self.now(), str(m.sender)))
                 self.db.execute("commit")
             except BaseException:
                 self.db.execute("rollback"); raise
@@ -467,9 +468,12 @@ class Bridge:
             elif m.dm and not self.trusted(m.sender): self.stranger(m)  # groups and servers aren't private: nothing from them, known sender or not
 
     def take_in(self):
-        """Put what came in on the board, oldest first within each chat. What the board won't take waits here."""
+        """Put what came in on the board, oldest first within each chat. What the board won't take waits here, and a sender who was
+        taken off while their message waited has it dropped."""
         held = set()
         for r in self.db.execute("select * from inbox order by n").fetchall():
+            if r["sender"] is not None and not self.trusted(r["sender"]):
+                self.db.execute("delete from inbox where n=?", (r["n"],)); self.log(f"dropped a waiting message on {self.name}: its sender was taken off"); continue
             if r["chat"] in held: continue
             if self.now() < r["next_at"]: held.add(r["chat"]); continue
             try: self.to_board(r["chat"], r["text"], [Path(f) for f in json.loads(r["files"]) if Path(f).exists()])
