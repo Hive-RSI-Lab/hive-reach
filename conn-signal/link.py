@@ -38,10 +38,18 @@ def fetch_release():
     shutil.rmtree(tmp, ignore_errors=True)
 
 
+def draw(uri):
+    """A QR code in the terminal: qrencode, or segno through uv. The link goes in on stdin, so it isn't in the process list."""
+    code = "import segno, sys; segno.make(sys.stdin.read(), micro=False).terminal(compact=True)"
+    for tool, cmd in (("qrencode", ["qrencode", "-t", "ANSIUTF8"]),
+                      ("uv", ["uv", "run", "--no-project", "--quiet", "--with", "segno==1.6.6", "python", "-I", "-c", code])):
+        if shutil.which(tool) and subprocess.run(cmd, input=uri, text=True).returncode == 0: return True
+    return False
+
+
 def show(uri):
     print("\nIn Signal on your phone: Settings > Linked devices > Link new device, then scan this:\n")
-    if shutil.which("qrencode"): subprocess.run(["qrencode", "-t", "ANSIUTF8", uri])
-    else: print("(install qrencode to see a QR code here; otherwise turn the text below into a QR code yourself)")
+    if not draw(uri): print("(couldn't draw a QR code: install qrencode, or turn the text below into a QR code yourself)")
     print("\n" + uri + "\n")
 
 
