@@ -1,6 +1,7 @@
 """Against a fake signal-cli script (no Java, no network): python3 -I test_signal.py"""
 import json, os, stat, sys, tempfile, threading, time, unittest
 from pathlib import Path
+from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "conn")); sys.path.insert(0, str(Path(__file__).resolve().parent))
 import conn as C
 import connector as S
@@ -91,6 +92,16 @@ class T(unittest.TestCase):
     def test_link_picks_the_plain_release(self):
         rel = {"tag_name": "v0.13.9", "assets": [{"name": "signal-cli-0.13.9.tar.gz.asc"}, {"name": "signal-cli-0.13.9-Linux-native.tar.gz"}, {"name": "signal-cli-0.13.9.tar.gz"}]}
         self.assertEqual(link.pick_asset(rel)["name"], "signal-cli-0.13.9.tar.gz")
+
+    def test_link_code_goes_in_on_stdin_and_falls_back(self):
+        ran = []
+        def fake_run(cmd, input=None, text=None):
+            ran.append((cmd, input)); return type("R", (), {"returncode": 0 if cmd[0] == "uv" else 1})
+        with mock.patch.object(link.shutil, "which", lambda t: t), mock.patch.object(link.subprocess, "run", fake_run):
+            self.assertTrue(link.draw("sgnl://secret"))
+        self.assertEqual([c[0] for c, _ in ran], ["qrencode", "uv"])
+        for cmd, given in ran: self.assertNotIn("secret", " ".join(cmd)); self.assertEqual(given, "sgnl://secret")
+        with mock.patch.object(link.shutil, "which", lambda t: None): self.assertFalse(link.draw("sgnl://secret"))
 
 
 if __name__ == "__main__":

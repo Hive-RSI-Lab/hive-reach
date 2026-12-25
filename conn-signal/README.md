@@ -14,11 +14,11 @@ Signal tolerates linked devices officially, but signal-cli is an unofficial clie
 
 1. Put your own number in `~/.config/hive/conn/signal.json`: `{"self": "+46701234567"}` (no spaces).
 2. Run `python3 -I ~/modules/reach/conn-signal/link.py +46701234567`. The first time, it downloads the official signal-cli release (AsamK/signal-cli on GitHub, Java build, checked against GitHub's sha256) into `~/.local/share/`. Java must be installed (it is on the tower).
-3. In Signal on your phone: Settings, Linked devices, Link new device, scan the QR code it shows (or the `sgnl://` text, if there is no `qrencode`).
+3. In Signal on your phone: Settings, Linked devices, Link new device, scan the QR code it shows (drawn by `qrencode`, or by `segno` through `uv`; with neither you get the `sgnl://` text).
 4. `conn on signal`. You are trusted from the start: your own chat needs no pairing.
 
 The session lives in `~/.config/hive/secrets/conn-signal-session/` (mode 700).
 
 ## What it can't do
 
-Groups and other people's chats (dropped on purpose). Attachments only in the Note to Self. Not yet tried against a real signal-cli: the tests use a fake script that speaks the same JSON-RPC.
+Groups and other people's chats (dropped on purpose). Attachments only in the Note to Self. Tried with the real signal-cli 0.14.11 (2026-12-25): it installs, and Signal hands out a link code. Not yet tried: a finished link, or a message through it. The tests use a fake script that speaks the same JSON-RPC.
