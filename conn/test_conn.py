@@ -310,6 +310,17 @@ class Inbound(Base):
         self.broken = False; self.clock += C.RETRY_MAX; self.b = self.bridge(); self.b.pump()
         self.assertEqual(len(self.posted), 1); self.assertIn("kept", self.posted[0][0])
 
+    def test_a_sender_taken_off_while_their_message_waited_gets_nothing_on_the_board(self):
+        self.b.allow("111"); self.broken = True; self.msg("mine"); self.b.deny("111")
+        self.broken = False; self.clock += C.RETRY_MAX; self.b.pump()
+        self.assertEqual(self.posted, []); self.assertEqual(self.b.db.execute("select count(*) c from inbox").fetchone()["c"], 0)
+
+    def test_a_message_kept_by_the_version_before_still_goes_out(self):
+        self.b.allow("111"); self.broken = True; self.msg("older")
+        self.b.db.execute("alter table inbox drop column sender"); self.b.db.close()
+        self.broken = False; self.clock += C.RETRY_MAX; self.b = self.bridge(); self.b.pump()
+        self.assertEqual(len(self.posted), 1); self.assertIn("older", self.posted[0][0])
+
     def test_a_day_later_the_sender_is_asked_to_send_it_again(self):
         self.b.allow("111"); self.broken = True; self.msg("lost"); self.clock += C.GIVE_UP + 1; self.b.pump()
         self.assertIn("send it again", " ".join(t for _, t, _ in self.sent)); self.assertEqual(self.b.db.execute("select count(*) c from inbox").fetchone()["c"], 0)
