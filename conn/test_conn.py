@@ -12,7 +12,7 @@ class PersonOnly(unittest.TestCase):
         return subprocess.run([sys.executable, "-I", str(Path(__file__).parent / "conn_cli.py"), *args], capture_output=True, text=True, env=e)
 
     def test_an_agent_cant_say_who_may_talk(self):
-        for args in (("pair", "ntfy", "ABCD"), ("allow", "ntfy", "1"), ("set", "sms", "person_number", "+1"), ("set", "email", "allow_from=[]"), ("set", "whatsapp", "self", "1"), ("set", "sms", "enabled=true"), ("set", "gotify", "allow_http", "true")):
+        for args in (("pair", "ntfy", "ABCD"), ("allow", "ntfy", "1"), ("set", "sms", "person_number", "+1"), ("set", "email", "allow_from=[]"), ("set", "whatsapp", "self", "1"), ("set", "signal", "number=+10000000009", "session=/x"), ("set", "signal", "session", "/x"), ("set", "sms", "enabled=true"), ("set", "gotify", "allow_http", "true")):
             r = self.cli(*args, H2_NAME="a1"); self.assertNotEqual(r.returncode, 0, args); self.assertIn("only the person", r.stderr)
             r = self.cli(*args, HIVE_NAME="a1"); self.assertNotEqual(r.returncode, 0, args); self.assertIn("only the person", r.stderr)
         self.assertEqual(self.cli("set", "ntfy", "priority", "2", H2_NAME="a1").returncode, 0)

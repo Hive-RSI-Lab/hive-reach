@@ -74,7 +74,7 @@ PAIR_VIA = "web-pair"
 # Every change to who may talk is told, and a change nobody made through here shows up (warden's ruling 1105030716fe). Agents share this account,
 # so none of this is a wall: it makes a bypass visible, and an outsider being added is what matters most.
 AUDIT_THREAD = "11050117ab2e" if WORD == "h2" else "connectors"
-ALLOW_KEYS = ("allow", "allow_from", "self", "person_number", "home")  # config that says who may talk or who is "the person"
+ALLOW_KEYS = ("allow", "allow_from", "self", "person_number", "number", "session", "home")  # config that says who may talk, who is "the person", or which account the hive speaks from
 ALLOW_CHECK = 30
 ACCEPTED = DATA / "pair-accepted.jsonl"  # what the dashboard itself took as a pairing: dash.py note_pairing
 
@@ -86,9 +86,9 @@ def strip_mentions(text):
 
 def shown(value, key=""):
     """An id as it goes in a change line: nothing that could close a backtick. A sender's id in full, so the person can tell who it is;
-    the person's own number and address only as much as shows they changed, since these lines reach Slack."""
+    the person's own number and address, and the hive's number, only as much as shows they changed, since these lines reach Slack."""
     v = re.sub(r"[^\w.@:+-]", "?", str(value))[:80]
-    if key in ("self", "person_number", "home"): return f"{key} ...{v[-4:]}"
+    if key in ("self", "person_number", "number", "home"): return f"{key} ...{v[-4:]}"
     if key == "allow_from": return f"{key} {v[:2]}...{v[v.rfind('@'):]}" if "@" in v else f"{key} ...{v[-4:]}"
     return f"{key} {v}" if key and key != "paired" else v
 

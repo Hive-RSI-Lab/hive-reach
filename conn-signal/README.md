@@ -14,6 +14,8 @@ Talk to the hive from Signal, through signal-cli (an unofficial client). Two way
 
 Who may talk goes by Signal's fixed account id, not the number or name. Groups, reactions, edits and calls are ignored, and a stranger's files are never asked for. If you reinstall Signal your safety number changes, and signal-cli may refuse to talk until the new one is trusted (`signal-cli trust`). Keep the number: whoever gets it next could register it on Signal and take the account.
 
+It refuses to run this way on your own account: when `number` equals `self`, or when the login is a linked device. An agent can't change `number` or `session` with `conn set`, and an edit to the file raises an alert.
+
 The login lives in `~/.config/hive/secrets/conn-signal-own/` (mode 700). Any agent here could use it to write as the Hive; none of your own chats are in it.
 
 Not yet tried with a real registered number. Signal's captcha may insist on being solved from the same internet address as the machine that registers.

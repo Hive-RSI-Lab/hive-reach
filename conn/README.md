@@ -9,7 +9,7 @@ The shared base for connectors: other apps the person can reach the hive through
 - `conn on NAME --days 7`: a trial. A timer (`conn-off-NAME.timer`) is set before the service starts, and nothing starts if it can't be. It switches the connector off when the days are up, or at the next start if the machine was off then, and says so in the thread. A plain `conn on` leaves a trial's timer running; `conn off` clears it.
 - `conn send NAME TEXT`: send a message to the person's paired chat, to try it.
 - `conn test`: run all the connectors' test suites.
-- `conn set NAME KEY VALUE`: change a config value in `~/.config/hive/conn/NAME.json`. `allow` can't be set this way, and an agent can't set `allow_from`, `self`, `person_number`, `enabled` or `allow_http`.
+- `conn set NAME KEY VALUE`: change a config value in `~/.config/hive/conn/NAME.json`. `allow` can't be set this way, and an agent can't set `allow_from`, `self`, `person_number`, `number`, `session`, `enabled` or `allow_http`.
 - `conn who NAME`, `conn log NAME`, `conn deny NAME SENDER`.
 - Tokens go through the dashboard's lock as `conn-NAME`, and land in `~/.config/hive/secrets`.
 - A connector that logs in to a server you name (Gotify, Matrix, Mattermost, Nextcloud, Rocket.Chat, Zulip, ntfy with a token) wants it as `https://`. Plain `http://` is accepted only on this machine, or after `conn set NAME allow_http true` from the person's own shell (an agent can't set it: the login then crosses the network unencrypted).
