@@ -1,5 +1,7 @@
-"""Signal, on the person's own account, as a linked device (signal-cli over JSON-RPC). Only Note to Self is processed: every other
-envelope is dropped on sight, before its text or files are read, stored or logged. The code only ever messages the person."""
+"""Signal, through signal-cli over JSON-RPC, in one of two ways. With "number" in the config the Hive has a Signal account of its own:
+private messages to it count, and who may talk is settled by pairing, on Signal's fixed account id. Without it, it is a linked device on the
+person's own account and only Note to Self is processed: every other envelope is dropped on sight, before its text or files are read, stored
+or logged, and the code only ever messages the person."""
 import base64, binascii, json, queue, re, shutil, subprocess, sys, threading, time, uuid
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "conn"))
@@ -8,6 +10,8 @@ import conn as C
 MAX_ATTACH = 50 * 2**20
 SEEN_KEEP = 500
 BIN = Path.home() / ".local/share/signal-cli/bin/signal-cli"  # where link.py puts it
+
+NO_CLI = "signal-cli isn't installed: register.py and link.py in ~/modules/reach/conn-signal both fetch it"
 
 
 def norm(n): return re.sub(r"[\s()-]", "", str(n or ""))
@@ -27,6 +31,16 @@ def self_note(env, me, me_uuid=""):
     return sm if ok and "groupInfo" not in sm else None
 
 
+def private_message(env):
+    """(sender's account id, dataMessage) if this envelope is a private message to the Hive's own account, else None. The id is Signal's
+    fixed one: a number can change hands, and a profile name is whatever its owner types."""
+    if not isinstance(env, dict): return None
+    who, dm = env.get("sourceUuid"), env.get("dataMessage")
+    if not who or not isinstance(dm, dict) or dm.get("groupInfo") or dm.get("groupV2"): return None
+    if not dm.get("message") and not dm.get("attachments"): return None  # a reaction, a call, a timer change
+    return str(who).lower(), dm
+
+
 class Signal(C.Connector):
     name = "signal"; label = "Signal"; size = 4000
     self_chat_only = True; kind = "linked"
@@ -34,7 +48,10 @@ class Signal(C.Connector):
     def __init__(self, cfg=None, secret=""):
         super().__init__(cfg, secret)
         self.me = norm(self.cfg.get("self"))
-        self.session = Path(self.cfg.get("session") or C.SECRETS / "conn-signal-session")
+        self.number = norm(self.cfg.get("number"))  # the Hive's own Signal number
+        if self.number: self.self_chat_only, self.kind = False, "chat"
+        self.account = self.number or self.me
+        self.session = Path(self.cfg.get("session") or C.SECRETS / ("conn-signal-own" if self.number else "conn-signal-session"))
         self.proc, self.waiting, self.wlock = None, {}, threading.Lock()
         self.sent, self.inflight, self.q = {}, [], queue.Queue()  # timestamps of what we sent, texts being sent right now
 
@@ -43,16 +60,28 @@ class Signal(C.Connector):
         return [str(BIN)] if BIN.exists() else [shutil.which("signal-cli") or str(BIN)]
 
     def ready(self):
+        if self.number:
+            if not self.has_cli(): return NO_CLI
+            if not self.has_session(): return f"not registered yet: run `python3 -I ~/modules/reach/conn-signal/register.py {self.number}`"
+            return self.open_session()
         if not self.me: return 'no number: put your own Signal number in ' + C.tilde(C.CONFIG / "signal.json") + ' as "self": "+46..."'
         if str(self.cfg["self"]) != self.me: return 'write "self" with no spaces or dashes, like "+46701234567"'
-        if not (Path(self.argv()[0]).exists() or shutil.which(self.argv()[0])):
-            return "signal-cli isn't installed: run `python3 -I ~/modules/reach/conn-signal/link.py` (it fetches it)"
-        if not self.session.is_dir() or not any(self.session.iterdir()):
+        if not self.has_cli(): return NO_CLI
+        if not self.has_session():
             return f"not linked yet: run `python3 -I ~/modules/reach/conn-signal/link.py {self.me}` and scan the code"
-        if self.session.stat().st_mode & 0o077: return f"the link session at {self.session} is readable by others: chmod 700 it"
-        return ""
+        return self.open_session()
+
+    def has_cli(self): return Path(self.argv()[0]).exists() or bool(shutil.which(self.argv()[0]))
+
+    def has_session(self): return self.session.is_dir() and any(self.session.iterdir())
+
+    def open_session(self):
+        return f"the Signal login at {self.session} is readable by others: chmod 700 it" if self.session.stat().st_mode & 0o077 else ""
 
     def setup(self):
+        if self.number:
+            print("Message the Hive's number from your own Signal. It answers with a code: type `pair signal CODE` on the dashboard.")
+            return {}
         print("Signal links as a second device on your own account. Run link.py, scan the code in Signal > Settings > Linked devices.")
         print("Only Note to Self is read; everything else the device could see is dropped. Read the README first.")
         return {"allow": [self.me], "home": self.me} if self.me else {}  # the person's own chat: no pairing
@@ -72,7 +101,8 @@ class Signal(C.Connector):
         return box.get("result") or {}
 
     def send(self, chat, text, files=()):
-        params = {"noteToSelf": True, "message": text or ""}  # always the person's own number, whatever `chat` said
+        if self.number: params = {"recipient": [str(chat)], "message": text or ""}
+        else: params = {"noteToSelf": True, "message": text or ""}  # always the person's own number, whatever `chat` said
         if files: params["attachments"] = [str(Path(f).resolve()) for f in files]
         if text: self.inflight.append(text)
         try:
@@ -98,17 +128,21 @@ class Signal(C.Connector):
                 if w: w[1].update(obj); w[0].set()
                 continue
             env = (obj.get("params") or {}).get("envelope") if obj.get("method") == "receive" else None
+            if self.number:
+                got = private_message(env)
+                if got: self.q.put(got)
+                continue
             sm = self_note(env, self.me, self.cfg.get("self_uuid", ""))
             if sm is not None and not self.own_echo(sm, env): self.q.put((sm, env))
         self.q.put(None)
 
-    def fetch(self, sm):
+    def fetch(self, sm, sender):
         paths, failed = [], []
         for a in sm.get("attachments") or []:
             name = a.get("filename") or a.get("id") or "file"
             try:
                 if (a.get("size") or 0) > MAX_ATTACH: raise RuntimeError("too big")
-                data = base64.b64decode(self.call("getAttachment", {"id": a["id"], "recipient": self.me}, 120)["data"], validate=False)
+                data = base64.b64decode(self.call("getAttachment", {"id": a["id"], "recipient": sender}, 120)["data"], validate=False)
                 if len(data) > MAX_ATTACH: raise RuntimeError("too big")
                 p = C.inbox_dir(self.name) / (re.sub(r"[^\w.-]+", "_", name).lstrip(".") or "file")
                 p.write_bytes(data); paths.append(p)
@@ -118,13 +152,19 @@ class Signal(C.Connector):
 
     def deliver(self, sm, env, inbound):
         text = sm.get("message") or ""
-        files, failed = self.fetch(sm)
+        files, failed = self.fetch(sm, self.me)
         if failed: text += "\n(attached files that couldn't be fetched: " + ", ".join(failed) + ")"
         ts = sm.get("timestamp") or env.get("timestamp")
         inbound(C.Msg(chat=self.me, sender=self.me, text=text, id=str(ts), dm=True, name="you", files=files))
 
+    def deliver_private(self, who, dm, inbound):
+        text = dm.get("message") or ""
+        files, failed = self.fetch(dm, who) if self.trusted(who) else ([], [])  # a stranger's files never reach the disk
+        if failed: text += "\n(attached files that couldn't be fetched: " + ", ".join(failed) + ")"
+        inbound(C.Msg(chat=who, sender=who, text=text, id=f"{who}:{dm.get('timestamp')}", dm=True, files=files))
+
     def listen(self, inbound):
-        cmd = self.argv() + ["--config", str(self.session), "-a", self.me, "jsonRpc", "--ignore-attachments"]  # attachments only on request, below
+        cmd = self.argv() + ["--config", str(self.session), "-a", self.account, "jsonRpc", "--ignore-attachments"]  # attachments only on request, below
         proc = self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
         threading.Thread(target=self.read, args=(proc,), daemon=True).start()
         try:
@@ -134,7 +174,7 @@ class Signal(C.Connector):
                     if proc.poll() is not None: raise RuntimeError("signal-cli stopped")
                     continue
                 if item is None: raise RuntimeError("signal-cli stopped")
-                self.deliver(*item, inbound)
+                (self.deliver_private if self.number else self.deliver)(*item, inbound)
         finally:
             proc.kill(); self.proc = None
 

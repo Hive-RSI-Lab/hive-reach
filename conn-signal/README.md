@@ -1,6 +1,24 @@
 # conn-signal
 
-Talk to the hive from Signal's **Note to Self**, on your own account, through a linked device (signal-cli).
+Talk to the hive from Signal, through signal-cli (an unofficial client). Two ways; use one:
+
+- **The Hive's own number** (`"number"` in the config): a spare number the Hive registers for itself. You message it like any contact, and it never sees your other chats.
+- **Your own account** (`"self"`): a linked device that reads only your Note to Self.
+
+## The Hive's own number
+
+1. Get a number that can take a text or a call and that nobody uses Signal on: registering it signs them out.
+2. In a shell of your own, not an agent's: `python3 -I ~/modules/reach/conn-signal/register.py +46701234567` (`--voice` to get the code by phone call). It fetches signal-cli if needed, asks for Signal's captcha and the code, and names the account "Hive".
+3. `conn on signal`.
+4. Message the number from your own Signal. It answers with a code; type `pair signal CODE` on the dashboard. Until then nothing you send reaches the hive.
+
+Who may talk goes by Signal's fixed account id, not the number or name. Groups, reactions, edits and calls are ignored, and a stranger's files are never fetched. If you reinstall Signal your safety number changes, and signal-cli may refuse to talk until the new one is trusted (`signal-cli trust`). Keep the number: whoever gets it next could register it on Signal and take the account.
+
+The login lives in `~/.config/hive/secrets/conn-signal-own/` (mode 700). Any agent here could use it to write as the Hive; none of your own chats are in it.
+
+Not yet tried with a real registered number. Signal's captcha may insist on being solved from the same internet address as the machine that registers.
+
+# Your own account (Note to Self)
 
 ## Read this before you scan anything
 

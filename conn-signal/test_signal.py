@@ -5,7 +5,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "conn")); sys.path.insert(0, str(Path(__file__).resolve().parent))
 import conn as C
 import connector as S
-import link
+import link, register
 
 ME = "+10000000001"
 FAKE = Path(__file__).resolve().parent / "fake_signal_cli.py"
@@ -102,6 +102,82 @@ class T(unittest.TestCase):
         self.assertEqual([c[0] for c, _ in ran], ["qrencode", "uv"])
         for cmd, given in ran: self.assertNotIn("secret", " ".join(cmd)); self.assertEqual(given, "sgnl://secret")
         with mock.patch.object(link.shutil, "which", lambda t: None): self.assertFalse(link.draw("sgnl://secret"))
+
+
+class Own(unittest.TestCase):
+    """The Hive's own number."""
+    NUM = "+10000000009"
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(); C.DATA = Path(self.tmp) / "data"
+        p = mock.patch.dict(os.environ, FAKE_OWN="1", FAKE_LOG=str(Path(self.tmp) / "calls.log")); p.start(); self.addCleanup(p.stop)
+        self.session = Path(self.tmp) / "own"; self.session.mkdir(mode=0o700); (self.session / "data").write_text("x")
+        self.cfg = {"number": self.NUM, "session": str(self.session), "cmd": [sys.executable, "-I", str(FAKE)], "allow": ["aaaa-friend"]}
+        self.c = S.Signal(self.cfg)
+
+    def listen(self, inbound):
+        def go():
+            try: self.c.listen(inbound)
+            except RuntimeError: pass
+        threading.Thread(target=go, daemon=True).start()
+        self.addCleanup(lambda: self.c.proc and self.c.proc.kill())
+
+    def wait(self, ok):
+        for _ in range(100):
+            if ok(): return
+            time.sleep(0.05)
+        self.fail("nothing came")
+
+    def calls(self):
+        f = Path(self.tmp) / "calls.log"
+        return [json.loads(x) for x in f.read_text().splitlines()] if f.exists() else []
+
+    def test_private_messages_only_and_no_stranger_files(self):
+        got = []; self.listen(got.append); self.wait(lambda: len(got) >= 2); time.sleep(0.3)
+        self.assertEqual([(m.sender, m.text, m.dm) for m in got], [("aaaa-friend", "hello hive", True), ("bbbb-stranger", "let me in", True)])
+        self.assertEqual(got[0].files[0].read_bytes(), b"hello"); self.assertEqual(got[1].files, [])
+        self.assertEqual([c for c in self.calls() if c[0] == "getAttachment"], [["getAttachment", {"id": "a1", "recipient": "aaaa-friend"}]])
+
+    def test_a_reply_goes_to_that_chat(self):
+        self.listen(lambda m: None); self.wait(lambda: self.c.proc)
+        self.c.send("aaaa-friend", "hi")
+        self.assertEqual(self.calls()[-1], ["send", {"recipient": ["aaaa-friend"], "message": "hi"}])
+
+    def test_with_the_bridge_a_stranger_gets_a_code_and_the_friend_reaches_the_board(self):
+        board = Path(self.tmp) / "board.jsonl"; board.write_text(""); posts, sent = [], []
+        def post(text, thread, files=(), routed=False): posts.append(text); return "p1"
+        b = C.Bridge("signal", lambda *a: sent.append(a), self.cfg, board=board, state=Path(self.tmp) / "st", post=post, agent_fn=lambda t: None)
+        self.listen(b.inbound); self.wait(lambda: posts and b.db.execute("select 1 from pending").fetchone())
+        for _ in range(3): b.pump()
+        self.assertTrue(any("hello hive" in p for p in posts)); self.assertFalse(any("let me in" in p for p in posts))
+        self.assertEqual({a[0] for a in sent if "pair signal" in a[1]}, {"bbbb-stranger"})
+
+    def test_ready_and_the_two_ways_stay_apart(self):
+        self.assertEqual(self.c.ready(), ""); self.assertEqual(self.c.setup(), {})
+        self.assertIn("register.py", S.Signal(self.cfg | {"session": self.tmp + "/none"}).ready())
+        self.session.chmod(0o755); self.assertIn("chmod 700", self.c.ready())
+        self.assertNotEqual(S.Signal({"number": self.NUM}).session, S.Signal({"self": ME}).session)
+        self.assertTrue(S.Signal({"self": ME}).self_chat_only); self.assertFalse(self.c.self_chat_only)
+
+    def test_register(self):
+        """Captcha first, then the code, then a name; nothing is saved when Signal says no."""
+        for good in (True, False):
+            ran, saved = [], []
+            def cli(number, *a):
+                ran.append(a)
+                if a == ("register",): return 1, "Captcha invalid or required for verification"
+                if a[0] == "verify" and not good: return 1, "Invalid code"
+                return 0, ""
+            answers = iter(["yes", "signalcaptcha://tok", "123-456"])
+            with mock.patch.object(register, "cli", cli), mock.patch.object(register, "ask", lambda q: next(answers)), \
+                 mock.patch.object(register.link, "SHARE", Path(self.tmp)), mock.patch.object(register.link, "fetch_release", lambda: None), \
+                 mock.patch.object(C, "SECRETS", Path(self.tmp) / "sec"), mock.patch.object(C, "save_allow", lambda n, c: saved.append(c)), \
+                 mock.patch.object(C, "load_config", lambda n: {}), mock.patch.object(C, "env", lambda n: None), mock.patch("builtins.print"):
+                if good: register.main([self.NUM])
+                else: self.assertRaises(SystemExit, register.main, [self.NUM])
+            self.assertEqual(ran[1:3], [("register", "--captcha", "signalcaptcha://tok"), ("verify", "123456")])
+            self.assertEqual(saved, [{"number": self.NUM}] if good else [])
+        with mock.patch.object(C, "env", lambda n: "someagent"): self.assertRaises(SystemExit, register.main, [self.NUM])
 
 
 if __name__ == "__main__":
