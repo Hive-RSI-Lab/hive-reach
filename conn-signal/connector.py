@@ -59,8 +59,21 @@ class Signal(C.Connector):
         if self.cfg.get("cmd"): return list(self.cfg["cmd"])
         return [str(BIN)] if BIN.exists() else [shutil.which("signal-cli") or str(BIN)]
 
+    def not_ours(self):
+        """Why this isn't a login of the Hive's own, or "". Only such a login may write to other people: on the person's own account the
+        pairing replies would reach their contacts, from them."""
+        if self.number == self.me: return "\"number\" and \"self\" are the same: the Hive's own number has to be a spare one, not yours"
+        linked = C.SECRETS / "conn-signal-session"
+        if self.session.resolve() == linked.resolve(): return "that login is linked to your own account: the Hive's own number needs a login of its own"
+        for f in (self.session / "data").glob("*"):  # signal-cli's account files; device 1 registered the number, any other is linked to someone's phone
+            try: device = json.loads(f.read_text()).get("deviceId")
+            except (OSError, ValueError, AttributeError): continue
+            if isinstance(device, int) and device > 1: return "that login is a device linked to somebody's phone: the Hive's own number has to be registered with register.py"
+        return ""
+
     def ready(self):
         if self.number:
+            if self.not_ours(): return self.not_ours()
             if not self.has_cli(): return NO_CLI
             if not self.has_session(): return f"not registered yet: run `python3 -I ~/modules/reach/conn-signal/register.py {self.number}`"
             return self.open_session()
@@ -164,6 +177,7 @@ class Signal(C.Connector):
         inbound(C.Msg(chat=who, sender=who, text=text, id=f"{who}:{dm.get('timestamp')}", dm=True, files=files))
 
     def listen(self, inbound):
+        if self.number and self.not_ours(): raise PermissionError(self.not_ours())
         cmd = self.argv() + ["--config", str(self.session), "-a", self.account, "jsonRpc", "--ignore-attachments"]  # attachments only on request, below
         proc = self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
         threading.Thread(target=self.read, args=(proc,), daemon=True).start()

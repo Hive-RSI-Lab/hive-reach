@@ -159,6 +159,29 @@ class Own(unittest.TestCase):
         self.assertNotEqual(S.Signal({"number": self.NUM}).session, S.Signal({"self": ME}).session)
         self.assertTrue(S.Signal({"self": ME}).self_chat_only); self.assertFalse(self.c.self_chat_only)
 
+    def test_never_on_the_persons_own_account(self):
+        """Their number, the linked login (also through a link), or a copy of one: not ready, and nothing is started or sent."""
+        sec = Path(self.tmp) / "sec"; linked = sec / "conn-signal-session"; (linked / "data").mkdir(parents=True); linked.chmod(0o700)
+        alias = Path(self.tmp) / "alias"; alias.symlink_to(linked)
+        copy = Path(self.tmp) / "copy"; (copy / "data").mkdir(parents=True, mode=0o700); copy.chmod(0o700)
+        (copy / "data/accounts.json").write_text('{"accounts": [{"path": "123"}]}'); (copy / "data/123").write_text('{"deviceId": 3}')
+        with mock.patch.object(C, "SECRETS", sec):
+            for change in ({"self": self.NUM}, {"session": str(linked)}, {"session": str(alias)}, {"session": str(copy)}):
+                c = S.Signal(self.cfg | change); got = []
+                self.assertRegex(c.ready(), "spare|linked", change)
+                self.assertRaises(PermissionError, c.listen, got.append)
+                self.assertIsNone(c.proc); self.assertRaises(RuntimeError, c.send, "bbbb-stranger", "x"); self.assertEqual(got, [])
+            self.assertEqual(self.calls(), [])
+            (copy / "data/123").write_text('{"deviceId": 1}'); self.assertEqual(S.Signal(self.cfg | {"session": str(copy)}).ready(), "")
+
+    def test_a_changed_number_or_login_raises_the_alert(self):
+        cfg = dict(self.cfg); b = C.Bridge("signal", lambda *a: None, cfg, board=Path(self.tmp) / "b", state=Path(self.tmp) / "st", post=lambda *a, **k: "p", cfg_fn=lambda: cfg)
+        b.known(); self.assertEqual(b.allow_diff(), ([], []))
+        for k in ("number", "session"):
+            old = cfg[k]; cfg[k] = "+10000000008" if k == "number" else "/elsewhere"; b.checked = 0; b.check_allow(); cfg[k] = old
+            said = [r["text"] for r in b.db.execute("select text from audit")]
+            self.assertIn("@person", said[-1]); self.assertIn(k, said[-1]); self.assertNotIn("+1000", "".join(said))
+
     def test_register(self):
         """Captcha first, then the code, then a name; nothing is saved when Signal says no."""
         for good in (True, False):
