@@ -1,6 +1,7 @@
 """The rules every connector shares: python3 -I test_conn.py"""
-import http.server, json, os, re, subprocess, sys, tempfile, threading, time, unittest
+import calendar, http.server, json, os, re, subprocess, sys, tempfile, threading, time, unittest
 from pathlib import Path
+from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import conn as C
 
@@ -70,6 +71,52 @@ class UnitFile(unittest.TestCase):
         h, u = self.put(tempfile.mkdtemp()); t = u.read_text()
         self.assertFalse(u.is_symlink()); self.assertNotIn("%h", t); self.assertIn(f'Environment="HOME={h}"', t); self.assertIn(f"{h}/core:", t)
         self.assertIn(f'-I "{Path(C.__file__).parent}/conn_cli.py" run %i', t)
+
+
+class Trial(unittest.TestCase):
+    """`conn on NAME --days N`, against a stand-in systemctl."""
+    def setUp(self):
+        sys.path.insert(0, str(Path(C.__file__).parent)); import conn_cli as K
+        self.K = K; self.units = Path(tempfile.mkdtemp()); self.ran = []; self.says = {}
+        def ctl(*a):
+            self.ran.append(a); return subprocess.CompletedProcess(a, 0, self.says.get((a[0], a[-1]), {"is-active": "active", "is-enabled": "enabled"}.get(a[0], "")) + "\n", "")
+        class Fine:
+            def setup(self): return {}
+            def ready(self): return ""
+        self.posts = []
+        for target, attr, new in ((K, "UNITS", self.units), (K, "systemctl", ctl), (K, "load", lambda n: Fine()), (K, "need", lambda n: {}), (K.time, "sleep", lambda s: None), (C, "audit_post", self.posts.append)):
+            q = mock.patch.object(target, attr, new); q.start(); self.addCleanup(q.stop)
+        q = mock.patch("builtins.print"); q.start(); self.addCleanup(q.stop)
+
+    def cli(self, *args): a = self.K.p.parse_args(args); a.fn(a)
+
+    def test_the_timer_is_set_before_the_connector_starts(self):
+        self.cli("on", "signal", "--days", "7")
+        self.assertLess(self.ran.index(("restart", "conn-off-signal.timer")), self.ran.index(("enable", "--now", "conn@signal.service")))
+        t = (self.units / "conn-off-signal.timer").read_text(); self.assertIn("Persistent=true", t)
+        at = time.strptime(t.split("OnCalendar=")[1].splitlines()[0], "%Y-%m-%d %H:%M:%S UTC")
+        self.assertAlmostEqual(calendar.timegm(at), time.time() + 7 * 86400, delta=30)
+        self.assertIn('conn_cli.py" off signal --trial-over', (self.units / "conn-off-signal.service").read_text())
+
+    def test_no_timer_no_connector(self):
+        self.says[("is-active", "conn-off-signal.timer")] = "failed"
+        self.assertRaises(SystemExit, self.cli, "on", "signal", "--days", "7")
+        self.assertNotIn(("enable", "--now", "conn@signal.service"), self.ran)
+
+    def test_a_plain_on_sets_and_clears_nothing(self):
+        self.cli("on", "signal"); self.assertFalse([a for a in self.ran if "conn-off-signal.timer" in a]); self.assertEqual(list(self.units.glob("conn-off*")), [])
+
+    def test_off_when_the_trial_ends_is_told_and_a_failed_stop_keeps_the_timer(self):
+        self.assertRaises(SystemExit, self.cli, "off", "signal", "--trial-over")   # still active: the service fails and tries again
+        self.assertNotIn(("disable", "--now", "conn-off-signal.timer"), self.ran); self.assertEqual(self.posts, [])
+        self.says[("is-active", "conn@signal.service")] = "inactive"
+        self.cli("off", "signal", "--trial-over")
+        self.assertIn(("disable", "--now", "conn-off-signal.timer"), self.ran); self.assertEqual(len(self.posts), 1)
+        self.cli("off", "signal"); self.assertEqual(len(self.posts), 1)
+
+    def test_days_must_make_sense(self):
+        for bad in ("0", "-1", "nan", "inf", "x"):
+            with mock.patch("sys.stderr"): self.assertRaises(SystemExit, self.K.p.parse_args, ["on", "signal", "--days=" + bad])
 
 
 class LoginStaysHome(unittest.TestCase):

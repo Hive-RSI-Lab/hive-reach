@@ -6,6 +6,7 @@ The shared base for connectors: other apps the person can reach the hive through
 
 - `conn list`: every connector, whether it runs, and what it still needs.
 - `conn on NAME`, `conn off NAME`: start or stop its service (`conn@NAME`).
+- `conn on NAME --days 7`: a trial. A timer (`conn-off-NAME.timer`) is set before the service starts, and nothing starts if it can't be. It switches the connector off when the days are up, or at the next start if the machine was off then, and says so in the thread. A plain `conn on` leaves a trial's timer running; `conn off` clears it.
 - `conn send NAME TEXT`: send a message to the person's paired chat, to try it.
 - `conn test`: run all the connectors' test suites.
 - `conn set NAME KEY VALUE`: change a config value in `~/.config/hive/conn/NAME.json`. `allow` can't be set this way, and an agent can't set `allow_from`, `self`, `person_number`, `enabled` or `allow_http`.
