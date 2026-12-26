@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """conn: the connectors. `conn list` shows each and what it still needs. README.md explains the rest."""
-import argparse, importlib.util, json, os, pwd, re, subprocess, sys, time
+import argparse, importlib.util, json, math, os, pwd, re, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -10,6 +10,7 @@ import conn as C  # noqa: E402
 MODULES = HERE.parent
 UNITS = C.HOME / ".config/systemd/user"
 UNIT = "conn@{}.service"
+OFF = "conn-off-{}"   # a trial's timer, and the service it starts
 
 
 def manifest(name):
@@ -86,6 +87,46 @@ def put_unit(dest, account=None):
     dest.write_text(text.replace("[Service]\n", f'[Service]\nEnvironment="HOME={home}"\n'))
 
 
+def set_trial(name, days):
+    """A timer that switches it off when the days are up. A calendar time and Persistent: it still fires if the machine was off then."""
+    end = int(time.time() + days * 86400); off = OFF.format(name)
+    q = lambda x: '"' + str(x).replace("%", "%%") + '"'
+    UNITS.mkdir(parents=True, exist_ok=True)
+    (UNITS / f"{off}.service").write_text(f"""[Unit]
+Description=End the trial of the Hive connector {name}
+
+[Service]
+Type=oneshot
+Environment={q(f"HOME={C.HOME}")}
+Environment="PATH={str(C.HOME).replace('%', '%%')}/.local/bin:/usr/local/bin:/usr/bin:/bin"
+ExecStart=/usr/bin/python3 -I {q(HERE / "conn_cli.py")} off {name} --trial-over
+Restart=on-failure
+RestartSec=60
+""")
+    (UNITS / f"{off}.timer").write_text(f"""[Unit]
+Description=When the trial of the Hive connector {name} ends
+
+[Timer]
+OnCalendar={time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(end))}
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+""")
+    systemctl("daemon-reload")
+    systemctl("enable", f"{off}.timer"); systemctl("restart", f"{off}.timer")   # restart: a trial set again gets its new end
+    if systemctl("is-active", f"{off}.timer").stdout.strip() != "active" or systemctl("is-enabled", f"{off}.timer").stdout.strip() != "enabled":
+        sys.exit(f"conn {name}: the timer that ends the trial didn't start, so {name} wasn't switched on.")
+    return end
+
+
+def days_arg(v):
+    d = float(v)
+    if not (math.isfinite(d) and 0 < d <= 366): raise ValueError
+    return d
+
+
 def cmd_on(a):
     c = load(a.name)
     changes = c.setup() or {}
@@ -96,16 +137,23 @@ def cmd_on(a):
     UNITS.mkdir(parents=True, exist_ok=True)
     put_unit(UNITS / "conn@.service")
     systemctl("daemon-reload")
+    end = set_trial(a.name, a.days) if a.days else None
     r = systemctl("enable", "--now", UNIT.format(a.name))
     if r.returncode: sys.exit(f"conn {a.name}: {r.stderr.strip()}")
     time.sleep(2)   # long enough for a start that fails at once to show
     st = state(a.name)
     if st != "active": sys.exit(f"conn {a.name}: it is switched on but not running ({st}). `conn log {a.name}` says why.")
     print(f"{a.name} is on. `conn log {a.name}` shows how it's doing.")
+    if end: print(f"It switches itself off at {time.strftime('%Y-%m-%d %H:%M', time.gmtime(end))} UTC.")
 
 
 def cmd_off(a):
-    need(a.name); systemctl("disable", "--now", UNIT.format(a.name)); print(f"{a.name} is off.")
+    need(a.name); systemctl("disable", "--now", UNIT.format(a.name))
+    st = state(a.name)
+    if st not in ("inactive", "failed"): sys.exit(f"conn {a.name}: it didn't stop ({st})")   # the trial's timer stays, and its service tries again
+    systemctl("disable", "--now", OFF.format(a.name) + ".timer")
+    print(f"{a.name} is off.")
+    if a.trial_over: C.audit_post(f"{a.name}: the trial is over, so it was switched off.")
 
 
 def cmd_log(a):
@@ -197,6 +245,8 @@ s.add_parser("list").set_defaults(fn=cmd_list)
 s.add_parser("test").set_defaults(fn=cmd_test)
 for n, f in (("run", cmd_run), ("ready", cmd_ready), ("on", cmd_on), ("off", cmd_off), ("who", cmd_who)):
     q = s.add_parser(n); q.add_argument("name"); q.set_defaults(fn=f)
+    if n == "on": q.add_argument("--days", type=days_arg, help="a trial: switch it off again after this many days")
+    if n == "off": q.add_argument("--trial-over", action="store_true", help=argparse.SUPPRESS)
 q = s.add_parser("log"); q.add_argument("name"); q.add_argument("-n", type=int, default=30); q.set_defaults(fn=cmd_log)
 q = s.add_parser("pair"); q.add_argument("name"); q.add_argument("code"); q.set_defaults(fn=cmd_pair)
 for n, f in (("allow", cmd_allow), ("deny", cmd_deny)):

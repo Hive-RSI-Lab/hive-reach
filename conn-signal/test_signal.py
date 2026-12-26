@@ -141,7 +141,7 @@ class Own(unittest.TestCase):
     def test_a_reply_goes_to_that_chat(self):
         self.listen(lambda m: None); self.wait(lambda: self.c.proc)
         self.c.send("aaaa-friend", "hi")
-        self.assertEqual(self.calls()[-1], ["send", {"recipient": ["aaaa-friend"], "message": "hi"}])
+        self.assertEqual([c for c in self.calls() if c[0] == "send"], [["send", {"recipient": ["aaaa-friend"], "message": "hi"}]])  # the friend's file may be asked for after it
 
     def test_with_the_bridge_a_stranger_gets_a_code_and_the_friend_reaches_the_board(self):
         board = Path(self.tmp) / "board.jsonl"; board.write_text(""); posts, sent = [], []

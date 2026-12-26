@@ -9,14 +9,18 @@ Talk to the hive from Signal, through signal-cli (an unofficial client). Two way
 
 1. Get a number that can take a text or a call and that nobody uses Signal on: registering it signs them out.
 2. In a shell of your own, not an agent's: `python3 -I ~/modules/reach/conn-signal/register.py +46701234567` (`--voice` to get the code by phone call). It fetches signal-cli if needed, asks for Signal's captcha and the code, and names the account "Hive".
-3. `conn on signal`.
+3. `conn on signal --days 7` for a trial: a timer switches it off after a week, also if the machine was off at that moment.
 4. Message the number from your own Signal. It answers with a code; type `pair signal CODE` on the dashboard. Until then nothing you send reaches the hive.
 
-Who may talk goes by Signal's fixed account id, not the number or name. Groups, reactions, edits and calls are ignored, and a stranger's files are never fetched. If you reinstall Signal your safety number changes, and signal-cli may refuse to talk until the new one is trusted (`signal-cli trust`). Keep the number: whoever gets it next could register it on Signal and take the account.
+Who may talk goes by Signal's fixed account id, not the number or name. Groups, reactions, edits and calls are ignored, and a stranger's files are never asked for. If you reinstall Signal your safety number changes, and signal-cli may refuse to talk until the new one is trusted (`signal-cli trust`). Keep the number: whoever gets it next could register it on Signal and take the account.
 
 The login lives in `~/.config/hive/secrets/conn-signal-own/` (mode 700). Any agent here could use it to write as the Hive; none of your own chats are in it.
 
 Not yet tried with a real registered number. Signal's captcha may insist on being solved from the same internet address as the machine that registers.
+
+**Files don't arrive yet, in either way of using this.** signal-cli runs with `--ignore-attachments`, so nobody's files reach the disk, and its `getAttachment` only reads files it already downloaded. The message comes through with a note that the file couldn't be fetched. Very long messages may arrive cut short, since Signal sends their full text as a file. The tests don't show this: the fake script always hands the file over. (Read in signal-cli 0.14.11's source, not tried on a live account.)
+
+After registering, a registration lock PIN (`signal-cli --config ~/.config/hive/secrets/conn-signal-own -a +NUMBER setPin PIN`) makes it harder for someone else to register the number.
 
 # Your own account (Note to Self)
 
@@ -39,4 +43,4 @@ The session lives in `~/.config/hive/secrets/conn-signal-session/` (mode 700).
 
 ## What it can't do
 
-Groups and other people's chats (dropped on purpose). Attachments only in the Note to Self. Tried with the real signal-cli 0.14.11 (2026-12-25): it installs, and Signal hands out a link code. Not yet tried: a finished link, or a message through it. The tests use a fake script that speaks the same JSON-RPC.
+Groups and other people's chats (dropped on purpose). Files, for now (see above). Tried with the real signal-cli 0.14.11 (2026-12-25): it installs, and Signal hands out a link code. Not yet tried: a finished link, or a message through it. The tests use a fake script that speaks the same JSON-RPC.
